@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import { spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, readFileSync } from "node:fs";
 import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { IPC } from "../../shared/ipc.js";
@@ -13,8 +13,11 @@ import { log } from "../log.js";
  * "newer" just means a higher N. At launch: check, download the installer in the background,
  * then the app offers to restart (or installs when you next quit) — the NSIS installer runs
  * silently (`/S`) over the installed app, keeping settings and library.
+ *
+ * Which repo is a build setting: `updateRepo` ("owner/name") in package.json, which CI sets to
+ * the repo it publishes the release to.
  */
-const RELEASES_URL = "https://api.github.com/repos/antoinedt/OmniPlay/releases?per_page=100";
+const REPO = /^[\w.-]+\/[\w.-]+$/;
 const TAG = /^windows-build-(\d+)$/;
 const ASSET = "omniplay-setup.exe";
 
@@ -43,8 +46,20 @@ interface Release {
   assets: { name: string; size: number; browser_download_url: string }[];
 }
 
+/** The "owner/name" GitHub repo this build updates from (package.json's `updateRepo`), or null. */
+function updateRepo(): string | null {
+  try {
+    const pkg = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as { updateRepo?: unknown };
+    return typeof pkg.updateRepo === "string" && REPO.test(pkg.updateRepo) ? pkg.updateRepo : null;
+  } catch {
+    return null;
+  }
+}
+
 async function latestRelease(): Promise<{ build: number; url: string; size: number } | null> {
-  const res = await fetch(RELEASES_URL, { headers: { Accept: "application/vnd.github+json", "User-Agent": "OmniPlay" } });
+  const repo = updateRepo();
+  if (!repo) throw new Error("This build has no update source (updateRepo in package.json).");
+  const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100`, { headers: { Accept: "application/vnd.github+json", "User-Agent": "OmniPlay" } });
   if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
   const releases = (await res.json()) as Release[];
   let best: { build: number; url: string; size: number } | null = null;

@@ -75,6 +75,10 @@ jobs:
       - name: Set version from build number
         run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
 
+      # The updater checks the releases of the repo this build is published to.
+      - name: Set update source
+        run: npm pkg set "updateRepo=${{ github.repository }}"
+
       - name: Build installer
         run: |
           npm run build

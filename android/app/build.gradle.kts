@@ -21,6 +21,11 @@ android {
         versionCode = build
         // Shown in Settings: 1.0.<build number>, same scheme as the Windows app.
         versionName = "1.0.$build"
+        // The GitHub repo (owner/name) the in-app updater checks for releases: updateRepo in
+        // gradle.properties, overridden with -PupdateRepo=... (CI passes the repo it publishes to).
+        val updateRepo = (project.findProperty("updateRepo") as String?)?.trim().orEmpty()
+        require(Regex("[\\w.-]+/[\\w.-]+").matches(updateRepo)) { "updateRepo must be owner/name, got '$updateRepo'" }
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     signingConfigs {
@@ -66,6 +71,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

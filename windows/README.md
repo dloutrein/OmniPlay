@@ -57,7 +57,8 @@ the provider rejects the saved login (or you press **Sign out**). Unofficial, fo
 Settings shows the version (`1.0.<build number>`). At launch the installed Windows app checks
 this repo's GitHub releases (`windows-build-<N>`); if there's a newer build it downloads the
 installer in the background, then restarts into it after a 10-second notice ("Later" installs it
-when you close the app). Settings → Check for updates does the same on demand.
+when you close the app). Settings → Check for updates does the same on demand. The repo it
+checks is `updateRepo` in `package.json`; CI sets it to the repo the release is published to.
 
 ## Legal / scope note
 

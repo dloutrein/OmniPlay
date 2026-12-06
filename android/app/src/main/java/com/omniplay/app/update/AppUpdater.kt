@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.omniplay.app.BuildConfig
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,10 +49,12 @@ sealed interface UpdateState {
  * `android-build-<N>` with the APK attached, and the app's versionCode is N, so "newer" is just a
  * higher N. Android never lets an app replace itself silently, so the last step is the system's
  * own "Update this app?" screen (one tap). The APK is signed with the same committed key every
- * build, so it installs over the current app and keeps everything.
+ * build, so it installs over the current app and keeps everything. Which repo is a build setting:
+ * `updateRepo` in gradle.properties (BuildConfig.UPDATE_REPO), which CI sets to the repo it
+ * publishes the release to.
  */
 object AppUpdater {
-    private const val RELEASES_URL = "https://api.github.com/repos/antoinedt/OmniPlay/releases?per_page=100"
+    private val RELEASES_URL = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=100"
     private val TAG = Regex("^android-build-(\\d+)$")
     private const val ASSET = "omniplay.apk"
     private const val ACTION_INSTALL_STATUS = "com.omniplay.app.UPDATE_INSTALL_STATUS"

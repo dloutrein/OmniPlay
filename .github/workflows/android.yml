@@ -45,7 +45,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }} -PupdateRepo=${{ github.repository }}
 
       # Fixed file name: installed copies' updater looks for it.
       - name: Stage APK

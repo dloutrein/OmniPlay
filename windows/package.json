@@ -1,6 +1,7 @@
 {
   "name": "omniplay",
   "version": "1.0.0",
+  "updateRepo": "dloutrein/OmniPlay",
   "description": "Cross-platform desktop app to manage a media library: local device files, local network shares, and configurable site search with seamless handoff to your default torrent app.",
   "private": true,
   "main": "dist-electron/main/index.js",

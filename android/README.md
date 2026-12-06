@@ -134,7 +134,9 @@ you press **Sign out**). Unofficial, for your own account.
 Settings shows the version (`1.0.<build number>`). At launch the app checks this repo's GitHub
 releases (`android-build-<N>`); if there's a newer build it offers to update, downloads the APK and
 opens Android's install screen (Android always asks you to confirm; the first time it also asks
-you to allow installs from OmniPlay). Settings → Check for updates does the same on demand.
+you to allow installs from OmniPlay). Settings → Check for updates does the same on demand. The
+repo it checks is `updateRepo` in `gradle.properties` (override with `-PupdateRepo=owner/name`);
+CI passes the repo the release is published to.
 
 ## Legal / scope note
 
