@@ -243,10 +243,15 @@ fun PlayerOverlay(
                         keepScreenOn = true
                         setControllerVisibilityListener(
                             PlayerView.ControllerVisibilityListener { visibility ->
-                                controlsVisible = visibility == View.VISIBLE
+                                // Fully visible, not just VISIBLE: when the controls auto-hide, the
+                                // buttons fade out first while the controller view stays VISIBLE (only
+                                // its thin progress bar left) for a while, and the ⚙ button must go
+                                // away together with the other buttons.
+                                val shown = visibility == View.VISIBLE && isControllerFullyVisible
+                                controlsVisible = shown
                                 // Straight away too (not only on the next recomposition): focus must not
                                 // stay on a control that just disappeared.
-                                if (visibility != View.VISIBLE && !settingsOpen && !(ended && nextItem != null)) post { requestFocus() }
+                                if (!shown && !settingsOpen && !(ended && nextItem != null)) post { requestFocus() }
                             }
                         )
                         // A TV remote's D-pad only reaches the player's own key handling (play/
