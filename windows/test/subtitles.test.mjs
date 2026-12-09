@@ -37,6 +37,21 @@ test("same folder: files named after the video, with their language", async () =
   ]);
 });
 
+test("video name ending in a bracket: no stray ']' label", async () => {
+  const video = "The.Odyssey.2026.1080p.BluRay.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4";
+  const tree = {
+    [video]: "",
+    "The.Odyssey.2026.1080p.BluRay.x264.AAC5.1-[YTS.GG - YTS.BZ].srt": "",
+    "The.Odyssey.2026.1080p.BluRay.x264.AAC5.1-[YTS.GG - YTS.BZ].en.srt": "",
+    "The.Odyssey.2026.1080p.BluRay.x264.AAC5.1-[YTS.GG - YTS.BZ].(Commentary).srt": ""
+  };
+  assert.deepEqual(await found(video, tree), [
+    ["The.Odyssey.2026.1080p.BluRay.x264.AAC5.1-[YTS.GG - YTS.BZ].(Commentary).srt", "(Commentary)", ""],
+    ["The.Odyssey.2026.1080p.BluRay.x264.AAC5.1-[YTS.GG - YTS.BZ].en.srt", "English", "en"],
+    ["The.Odyssey.2026.1080p.BluRay.x264.AAC5.1-[YTS.GG - YTS.BZ].srt", "Subtitles", ""]
+  ]);
+});
+
 test("Subs subfolder: everything in it when the video is alone in its folder", async () => {
   const tree = {
     "The.Film.2020.mkv": "",

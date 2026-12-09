@@ -201,7 +201,8 @@ function describe(c: Candidate, videoName: string): SubtitleFile {
     }
     rest = rest.slice(i);
   }
-  rest = rest.replace(/^[\s._-]+/, "").replace(/^\d{1,2}_/, ""); // "2_English" (common in Subs folders)
+  // Separators, and a bracket the video's name closed ("Movie-[GROUP].srt" leaves "]"), go too.
+  rest = rest.replace(/^[\s._\-)\]}]+/, "").replace(/^\d{1,2}_/, ""); // "2_English" (common in Subs folders)
   const tokens = norm(rest).split(" ").filter(Boolean);
   let language: { code: string; name: string } | undefined;
   for (const t of tokens) {

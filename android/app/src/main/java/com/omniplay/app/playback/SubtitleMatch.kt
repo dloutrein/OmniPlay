@@ -180,7 +180,8 @@ object SubtitleMatch {
             }
             rest = rest.substring(i)
         }
-        rest = rest.replace(Regex("^[\\s._-]+"), "").replace(Regex("^\\d{1,2}_"), "") // "2_English" (common in Subs folders)
+        // Separators, and a bracket the video's name closed ("Movie-[GROUP].srt" leaves "]"), go too.
+        rest = rest.replace(Regex("^[\\s._\\-)\\]}]+"), "").replace(Regex("^\\d{1,2}_"), "") // "2_English" (common in Subs folders)
         val tokens = norm(rest).split(" ").filter { it.isNotEmpty() }
         val language = tokens.firstNotNullOfOrNull { LANGUAGES[it] }
             ?: rest.lowercase().split(Regex("[\\s._()\\[\\]]+")).firstNotNullOfOrNull { LANGUAGES[it] }
