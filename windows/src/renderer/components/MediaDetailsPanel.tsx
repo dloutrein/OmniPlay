@@ -161,7 +161,7 @@ export default function MediaDetailsPanel({
 
   return (
     <div className="player-overlay" onClick={onClose}>
-      <div className="details-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="details-panel media-details-panel" onClick={(e) => e.stopPropagation()}>
         <div className="details-header">
           <span className="player-title">{item.title || item.name}</span>
           <IconButton icon="close" label="Close" className="btn-small" onClick={onClose} />
