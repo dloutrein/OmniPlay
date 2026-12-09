@@ -87,7 +87,8 @@ export async function scanNetworkShare(
             tags: meta.tags,
             durationSeconds: meta.durationSeconds,
             infoFetched: meta.infoFetched,
-            titleEdited: meta.titleEdited
+            titleEdited: meta.titleEdited,
+            episodeTitle: meta.episodeTitle
           };
         } catch {
           return item;

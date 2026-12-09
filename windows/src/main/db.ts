@@ -4,6 +4,7 @@ import path from "node:path";
 import { JSONFilePreset } from "lowdb/node";
 import type { Low } from "lowdb";
 import type { MediaItem, MediaMetadata } from "../shared/types.js";
+import { sameEpisode } from "../shared/episodes.js";
 
 const DB_NAME = "omniplay.db.json";
 
@@ -55,7 +56,8 @@ function carryForward(item: MediaItem, previous: MediaItem): MediaItem {
     infoFetched: item.infoFetched ?? previous.infoFetched,
     titleEdited: item.titleEdited ?? previous.titleEdited,
     season: item.season ?? previous.season,
-    episode: item.episode ?? previous.episode
+    episode: item.episode ?? previous.episode,
+    episodeTitle: item.episodeTitle ?? previous.episodeTitle
   };
 }
 
@@ -121,6 +123,7 @@ export async function applyMetadata(metadataByItemId: Map<string, MediaMetadata>
       durationSeconds: metadata.durationSeconds ?? item.durationSeconds,
       artworkUrl: force ? metadata.artworkUrl ?? item.artworkUrl : item.artworkUrl ?? metadata.artworkUrl,
       tags: item.tags ?? metadata.tags,
+      episodeTitle: force ? metadata.episodeTitle ?? item.episodeTitle : item.episodeTitle ?? metadata.episodeTitle,
       infoFetched: metadata.infoFetched ?? item.infoFetched
     };
   });
@@ -137,7 +140,7 @@ export async function clearMetadata(itemId: string): Promise<MediaItem[]> {
   const db = await getDb();
   db.data.items = db.data.items.map((item) => {
     if (item.id !== itemId) return item;
-    return { ...item, title: undefined, year: undefined, tags: undefined, artworkUrl: undefined, infoFetched: false };
+    return { ...item, title: undefined, year: undefined, tags: undefined, artworkUrl: undefined, episodeTitle: undefined, infoFetched: false };
   });
   await db.write();
   return db.data.items;
@@ -157,7 +160,7 @@ export async function applyManualEdit(
   const db = await getDb();
   db.data.items = db.data.items.map((item) => {
     if (item.id !== itemId) return item;
-    return {
+    const updated: MediaItem = {
       ...item,
       title: edits.title !== undefined ? edits.title || undefined : item.title,
       year: edits.year !== undefined ? edits.year || undefined : item.year,
@@ -172,6 +175,8 @@ export async function applyManualEdit(
           : { season: undefined, episode: undefined }
         : {})
     };
+    // Another episode now: its old name goes (the next fetch finds the new one).
+    return sameEpisode(item, updated) ? updated : { ...updated, episodeTitle: undefined };
   });
   await db.write();
   return db.data.items;
@@ -187,16 +192,17 @@ export function titleIsManual(title: string, item: MediaItem): boolean {
 export async function setTitleForFetch(itemId: string, title: string | undefined, season?: number | null, episode?: number | null): Promise<void> {
   const db = await getDb();
   const both = season != null && episode != null;
-  db.data.items = db.data.items.map((item) =>
-    item.id !== itemId
-      ? item
-      : {
-          ...item,
-          title: title?.trim() || undefined,
-          titleEdited: title ? titleIsManual(title, item) : false,
-          season: both ? (season as number) : undefined,
-          episode: both ? (episode as number) : undefined
-        }
-  );
+  db.data.items = db.data.items.map((item) => {
+    if (item.id !== itemId) return item;
+    const next: MediaItem = {
+      ...item,
+      title: title?.trim() || undefined,
+      titleEdited: title ? titleIsManual(title, item) : false,
+      season: both ? (season as number) : undefined,
+      episode: both ? (episode as number) : undefined
+    };
+    // Another episode now: its old name goes (the fetch finds the new one).
+    return sameEpisode(item, next) ? next : { ...next, episodeTitle: undefined };
+  });
   await db.write();
 }

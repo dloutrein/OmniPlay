@@ -3,6 +3,8 @@ import { artSrc } from "../lib/artwork.js";
 import type { MediaItem } from "../../shared/types.js";
 import { formatSize } from "../lib/format.js";
 import MediaDetailsPanel from "./MediaDetailsPanel.js";
+import { displayTitle } from "./CinemaHome.js";
+import { episodeInfoOf } from "../../shared/episodes.js";
 
 /** A stable, muted colour pair for files without artwork (same as Home's posters). */
 function placeholder(seed: string): string {
@@ -10,6 +12,12 @@ function placeholder(seed: string): string {
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
   const hue = h % 360;
   return `linear-gradient(160deg, hsl(${hue} 32% 30%), hsl(${(hue + 30) % 360} 40% 9%))`;
+}
+
+/** An episode (set in edit info, or by its file name): "S01E02 · Episode name"; else its title. */
+function cardName(item: MediaItem): string {
+  const isEpisode = (item.season != null && item.episode != null) || (item.kind === "video" && episodeInfoOf(item.name) != null);
+  return isEpisode ? displayTitle(item) : item.title || item.name;
 }
 
 export default function MediaGrid({
@@ -71,7 +79,7 @@ export default function MediaGrid({
                 </span>
               )}
             </div>
-            <div className="media-card-name">{item.title || item.name}</div>
+            <div className="media-card-name">{cardName(item)}</div>
             <div className="media-card-meta">
               {item.year ? `${item.year} · ` : ""}
               {item.extension.toUpperCase()} · {formatSize(item.sizeBytes)}
