@@ -27,6 +27,7 @@ export const IPC = {
   networkStreamOpen: "network:streamOpen",
   networkStreamClose: "network:streamClose",
   subtitlesFind: "subtitles:find",
+  subtitlesEmbedded: "subtitles:embedded",
   networkDownload: "network:download",
   networkDownloadProgress: "network:downloadProgress",
   searchRun: "search:run",

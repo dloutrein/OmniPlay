@@ -62,24 +62,43 @@ export default function StreamPlayer({
   const [upNext, setUpNext] = useState<number | null>(null);
   const [resumedAt, setResumedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // External subtitle files found next to the video (or in a "Subs" folder), as <track>s.
+  // Subtitle files found next to the video (or in a "Subs" folder), then the ones stored inside
+  // it (MKV…), as <track>s.
   const [subtitles, setSubtitles] = useState<Array<SubtitleTrack & { url: string }>>([]);
   const [subtitle, setSubtitle] = useState(-1);
+  // Still reading the subtitles inside the file (it reads the whole file: slower from a share).
+  const [findingEmbedded, setFindingEmbedded] = useState(false);
+  // Chosen in the menu: tracks arriving later don't change it.
+  const pickedSubtitle = useRef(false);
 
   useEffect(() => {
     if (item.kind !== "video") return;
     let cancelled = false;
-    let urls: string[] = [];
+    const urls: string[] = [];
+    let all: Array<SubtitleTrack & { url: string }> = [];
+    pickedSubtitle.current = false;
+    setSubtitles([]);
+    setSubtitle(-1);
+    const add = (tracks: SubtitleTrack[]) => {
+      if (cancelled || tracks.length === 0) return;
+      const withUrls = tracks.map((t) => ({ ...t, url: URL.createObjectURL(new Blob([t.vtt], { type: "text/vtt" })) }));
+      urls.push(...withUrls.map((t) => t.url));
+      all = [...all, ...withUrls];
+      setSubtitles(all);
+      if (!pickedSubtitle.current) setSubtitle(initialSubtitle(all));
+    };
+    // Files next to the video first (quick), so the ones inside it only add to the menu.
+    setFindingEmbedded(true);
     void window.api
       .findSubtitles(item)
-      .then((tracks) => {
-        if (cancelled || tracks.length === 0) return;
-        const withUrls = tracks.map((t) => ({ ...t, url: URL.createObjectURL(new Blob([t.vtt], { type: "text/vtt" })) }));
-        urls = withUrls.map((t) => t.url);
-        setSubtitles(withUrls);
-        setSubtitle(initialSubtitle(tracks));
-      })
-      .catch(() => {});
+      .then(add)
+      .catch(() => {})
+      .then(() => window.api.findEmbeddedSubtitles(item))
+      .then(add)
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setFindingEmbedded(false);
+      });
     return () => {
       cancelled = true;
       urls.forEach((u) => URL.revokeObjectURL(u));
@@ -174,13 +193,14 @@ export default function StreamPlayer({
         <div className="player-header">
           <span className="player-title">{item.title ?? item.name}</span>
           <div className="player-actions">
-            {subtitles.length > 0 && (
-              <label className="subtitle-picker" title="Subtitle files found next to this video">
+            {(subtitles.length > 0 || (findingEmbedded && item.kind === "video")) && (
+              <label className="subtitle-picker" title="Subtitles in this video, or in files next to it">
                 <span>Subtitles</span>
                 <select
                   value={subtitle}
                   onChange={(e) => {
                     const index = Number(e.target.value);
+                    pickedSubtitle.current = true;
                     setSubtitle(index);
                     saveSubtitlePreference(subtitles[index] ?? null);
                   }}
@@ -191,6 +211,11 @@ export default function StreamPlayer({
                       {t.label}
                     </option>
                   ))}
+                  {findingEmbedded && (
+                    <option value={-2} disabled>
+                      Looking for more…
+                    </option>
+                  )}
                 </select>
               </label>
             )}

@@ -33,6 +33,7 @@ import { applyManualEdit, applyMetadata, clearMetadata, getAllItems, setTitleFor
 import { readSidecar, scanMetadataForLibrary, writeSidecar } from "./metadata/metadataScanner.js";
 import { searchCandidates } from "./metadata/fetchCandidates.js";
 import { findSubtitles } from "./subtitles/subtitleFinder.js";
+import { findEmbeddedSubtitles } from "./subtitles/embeddedSubtitles.js";
 
 export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.settingsGet, () => getSettings());
@@ -242,6 +243,7 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC.subtitlesFind, (_e, item: MediaItem) => findSubtitles(item));
+  ipcMain.handle(IPC.subtitlesEmbedded, (_e, item: MediaItem) => findEmbeddedSubtitles(item));
 
   ipcMain.handle(IPC.networkDownload, async (e, item: MediaItem) => {
     const source = item.source;

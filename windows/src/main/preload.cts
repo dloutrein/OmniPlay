@@ -40,6 +40,7 @@ const api = {
   openNetworkStream: (item: unknown) => ipcRenderer.invoke("network:streamOpen", item),
   closeNetworkStream: (token: string) => ipcRenderer.invoke("network:streamClose", token),
   findSubtitles: (item: unknown) => ipcRenderer.invoke("subtitles:find", item),
+  findEmbeddedSubtitles: (item: unknown) => ipcRenderer.invoke("subtitles:embedded", item),
   downloadNetworkItem: (item: unknown) => ipcRenderer.invoke("network:download", item),
   onNetworkDownloadProgress: (callback: (event: unknown) => void) => {
     const listener = (_e: unknown, event: unknown) => callback(event);

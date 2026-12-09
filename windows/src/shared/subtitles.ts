@@ -62,6 +62,11 @@ const LANGUAGES: Array<[code: string, name: string, tokens: string[]]> = [
 const LANGUAGE_BY_TOKEN = new Map<string, { code: string; name: string }>();
 for (const [code, name, tokens] of LANGUAGES) for (const t of tokens) LANGUAGE_BY_TOKEN.set(t, { code, name });
 
+/** A language from its code in a video file ("fre", "eng", "pt"…); undefined when not in the list. */
+export function languageFromCode(code: string): { code: string; name: string } | undefined {
+  return LANGUAGE_BY_TOKEN.get(code.toLowerCase());
+}
+
 /** A folder that only holds subtitles: "Subs", "Subtitles", "Sous-titres", "ST", "VOSTFR"… */
 const SUBS_FOLDER = /^(subs?|subtitles?|subtitulos|sous[ ._-]?titres?|st|srt|vostfr|captions?)$/i;
 const EPISODE = /(?:^|[^a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?![0-9])|(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?![0-9])/i;

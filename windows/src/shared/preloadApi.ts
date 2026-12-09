@@ -112,6 +112,8 @@ export interface PreloadApi {
   closeNetworkStream(token: string): Promise<void>;
   /** Subtitle files next to a video (or in a subfolder such as "Subs/"), as WebVTT. Empty when none. */
   findSubtitles(item: MediaItem): Promise<SubtitleTrack[]>;
+  /** Subtitles stored inside the video file (MKV…), as WebVTT. Slower (reads the whole file). Empty when none. */
+  findEmbeddedSubtitles(item: MediaItem): Promise<SubtitleTrack[]>;
   /** Prompts for a save location and saves a full local copy of a network item. Null if the user cancels. */
   downloadNetworkItem(item: MediaItem): Promise<string | null>;
   /**
