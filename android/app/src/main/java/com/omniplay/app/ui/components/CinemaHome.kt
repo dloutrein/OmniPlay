@@ -100,11 +100,43 @@ private fun cleanTitle(item: MediaItem): String {
     return title.replace(Regex("""^(19|20)\d{2}\s+(?=\S)"""), "").ifEmpty { title }
 }
 
+/** Where an episode's name stops in a release name: year, quality, source, codec, audio, language... */
+private val RELEASE_NOISE = Regex(
+    """[(\[]?\b(19\d{2}|20\d{2}|2160p|1080p|720p|576p|480p|4k|uhd|hdr\d*|x26[45]|h ?26[45]|hevc|avc|av1|10 ?bits?|""" +
+        """web|webrip|web-?dl|bluray|blu-ray|bdrip|brrip|dvdrip|hdtv|remux|repack|proper|internal|amzn|nf|dsnp|hmax|atvp|""" +
+        """aac\d?|e?-?ac3|ddp?\d?|dts|atmos|truehd|multi|vff|vfq|vfi|vf2?|vostfr|subfrench|truefrench|french|english|eng)\b""",
+    RegexOption.IGNORE_CASE
+)
+/** More episodes in the same file, right after the first: "E02", "-E02", "-02". */
+private val MORE_EPISODES = Regex("""^(?:-?E\d{1,3}\b|-\d{1,3}\b)+""", RegexOption.IGNORE_CASE)
+
+/**
+ * The episode's name a file name carries after its S01E02 ("Show.S01E02.The.Pilot.1080p.mkv" →
+ * "The Pilot"); null when there's none ("Show.S01E02.FRENCH.1080p.mkv").
+ */
+fun episodeNameOf(name: String): String? {
+    val base = name.substringBeforeLast('.')
+    val m = EPISODE.find(base) ?: EPISODE_X.find(base) ?: return null
+    val rest = base.substring(m.range.last + 1).replace(MORE_EPISODES, "").replace(Regex("[._]+"), " ")
+    val cut = RELEASE_NOISE.find(rest)?.range?.first ?: rest.length
+    return rest.substring(0, cut)
+        .replace(Regex("""^[\s\-–:|]+"""), "").replace(Regex("""[\s\-–:|(\[]+$"""), "")
+        .replace(Regex("\\s+"), " ")
+        .takeIf { it.isNotEmpty() && !it.all(Char::isDigit) }
+}
+
+/** An episode's card: "S01E02 · Its name" (TMDb's, else the file name's), or just "S01E02". */
+private fun episodeLabel(item: MediaItem, ep: EpisodeInfo): String {
+    val code = "S%02dE%02d".format(ep.season, ep.episode)
+    val name = item.episodeTitle?.trim()?.ifEmpty { null } ?: episodeNameOf(item.name)
+    return if (name != null) "$code · $name" else code
+}
+
 fun displayTitle(item: MediaItem): String {
-    // Season/episode set in edit info: "Title · S01E02".
-    if (item.season != null && item.episode != null) episodeInfo(item)?.let { return "${it.show} · S%02dE%02d".format(it.season, it.episode) }
+    // Season/episode set in edit info: "S01E02 · Episode name".
+    if (item.season != null && item.episode != null) episodeInfo(item)?.let { return episodeLabel(item, it) }
     if (item.titleEdited && !item.title.isNullOrBlank()) return item.title
-    episodeInfo(item)?.let { return "${it.show} · S%02dE%02d".format(it.season, it.episode) }
+    episodeInfo(item)?.let { return episodeLabel(item, it) }
     return item.title ?: cleanTitle(item)
 }
 

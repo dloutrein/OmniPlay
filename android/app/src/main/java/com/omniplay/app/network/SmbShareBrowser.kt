@@ -151,7 +151,7 @@ class SmbShareBrowser(
                             else item.copy(
                                 title = meta.title, year = meta.year, artworkUrl = meta.artworkUrl, tags = meta.tags,
                                 infoFetched = meta.infoFetched, titleEdited = meta.titleEdited,
-                                season = meta.season, episode = meta.episode
+                                season = meta.season, episode = meta.episode, episodeTitle = meta.episodeTitle
                             )
                         }
                     })
