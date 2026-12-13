@@ -117,7 +117,17 @@ class AudioPlayer(private val context: Context, private val library: AudioLibrar
         }
     }
 
+    /** The radio station played last (Home's Continue row). */
+    fun lastStation(): RadioStation? = runCatching {
+        context.getSharedPreferences("audio_recent", Context.MODE_PRIVATE).getString("station", null)
+            ?.let { kotlinx.serialization.json.Json.decodeFromString(RadioStation.serializer(), it) }
+    }.getOrNull()
+
     fun playStation(station: RadioStation) = main.post {
+        runCatching {
+            context.getSharedPreferences("audio_recent", Context.MODE_PRIVATE).edit()
+                .putString("station", kotlinx.serialization.json.Json.encodeToString(RadioStation.serializer(), station)).apply()
+        }
         retries = 0
         val p = ensurePlayer()
         startService()

@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +42,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.compose.material.icons.filled.Settings
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
@@ -71,7 +72,7 @@ fun TvPlayerOverlay(stream: TvStream, channelName: String, onClose: () -> Unit) 
     val player = remember {
         val httpFactory = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         val source: MediaSource = buildSource(stream, httpFactory)
-        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+        ExoPlayer.Builder(context, com.omniplay.app.playback.AudioSync.renderersFactory(context).setEnableDecoderFallback(true))
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -95,7 +96,18 @@ fun TvPlayerOverlay(stream: TvStream, channelName: String, onClose: () -> Unit) 
     DisposableEffect(Unit) { onDispose { player.release() } }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     var controlsVisible by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
 
+    // The settings button follows the player's controls. Their show/hide callback can be missed
+    // (e.g. when playback starts without them), so their actual state is checked too.
+    LaunchedEffect(playerView) {
+        while (true) {
+            kotlinx.coroutines.delay(500)
+            val view = playerView ?: continue
+            val visible = view.isControllerFullyVisible
+            if (controlsVisible != visible) controlsVisible = visible
+        }
+    }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         FullScreenTvWindow()
         Box(
@@ -153,6 +165,21 @@ fun TvPlayerOverlay(stream: TvStream, channelName: String, onClose: () -> Unit) 
                 )
             } else if (buffering) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            }
+            // Player settings (audio delay), with the controls.
+            if (controlsVisible || settingsOpen) {
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    androidx.compose.material3.IconButton(onClick = { settingsOpen = true }) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.material.icons.Icons.Filled.Settings,
+                            contentDescription = "Player settings",
+                            tint = Color.White
+                        )
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = settingsOpen, onDismissRequest = { settingsOpen = false }) {
+                        AudioDelayControl()
+                    }
+                }
             }
         }
     }

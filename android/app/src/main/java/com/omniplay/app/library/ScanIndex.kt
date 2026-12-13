@@ -20,12 +20,18 @@ data class IndexedSubfolder(val id: String, val rel: String)
 data class IndexedFolder(val modifiedAt: Long, val files: List<MediaItem>, val subfolders: List<IndexedSubfolder>)
 
 @Serializable
-data class SourceIndexData(val fullAt: Long, val folders: Map<String, IndexedFolder>)
+data class SourceIndexData(
+    val fullAt: Long,
+    val folders: Map<String, IndexedFolder>,
+    /** Which file kinds the scan knew about ([KINDS_VERSION]); an older index is read again in full. */
+    val kinds: Int = 1
+)
 
 /** One scan's use of the index: what the last scan saw, and what this one sees (saved at the end). */
 class SourceIndex private constructor(private val file: File, private val previous: SourceIndexData?, full: Boolean) {
     /** Read every folder this time (no index yet, it's a day old, or asked for). */
-    val readAll: Boolean = full || previous == null || System.currentTimeMillis() - previous.fullAt > FULL_SCAN_EVERY_MS
+    val readAll: Boolean = full || previous == null || previous.kinds < KINDS_VERSION ||
+        System.currentTimeMillis() - previous.fullAt > FULL_SCAN_EVERY_MS
     private val fullAt = if (readAll) System.currentTimeMillis() else previous!!.fullAt
     private val next = ConcurrentHashMap<String, IndexedFolder>()
 
@@ -44,13 +50,15 @@ class SourceIndex private constructor(private val file: File, private val previo
         runCatching {
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(json.encodeToString(SourceIndexData.serializer(), SourceIndexData(fullAt, HashMap(next))))
+            tmp.writeText(json.encodeToString(SourceIndexData.serializer(), SourceIndexData(fullAt, HashMap(next), KINDS_VERSION)))
             tmp.renameTo(file)
         }
     }
 
     companion object {
         const val FULL_SCAN_EVERY_MS = 24 * 3_600_000L
+        /** 2: games (NES / SNES files) are found too. */
+        const val KINDS_VERSION = 2
         private val json = Json { ignoreUnknownKeys = true }
 
         fun open(filesDir: File, key: String, full: Boolean): SourceIndex {

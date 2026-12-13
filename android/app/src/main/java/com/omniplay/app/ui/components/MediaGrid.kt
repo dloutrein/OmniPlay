@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
@@ -267,6 +268,7 @@ private fun kindIcon(kind: MediaKind) = when (kind) {
     MediaKind.VIDEO -> Icons.Rounded.Movie
     MediaKind.AUDIO -> Icons.Rounded.MusicNote
     MediaKind.IMAGE -> Icons.Rounded.Image
+    MediaKind.GAME -> Icons.Rounded.SportsEsports
     MediaKind.OTHER -> Icons.Rounded.Description
 }
 

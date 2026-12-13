@@ -3,13 +3,18 @@ package com.omniplay.app.model
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
-enum class MediaKind { VIDEO, AUDIO, IMAGE, OTHER }
+enum class MediaKind { VIDEO, AUDIO, IMAGE, GAME, OTHER }
 
 enum class MediaSourceType { LOCAL, NETWORK }
 
 private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "avi", "mov", "webm", "m4v", "wmv", "flv", "mpg", "mpeg")
 private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "wav", "m4a", "ogg", "aac", "wma", "opus")
 private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff")
+/** NES and SNES game files (the Games section's emulators). */
+val NES_EXTENSIONS = setOf("nes", "unf", "unif", "fds")
+val SNES_EXTENSIONS = setOf("sfc", "smc", "fig", "swc")
+/** A folder whose name says it holds games: zipped games inside it count as games. */
+private val GAME_FOLDER = Regex("(?i)(^|/)(roms?|games?|jeux|nes|snes|famicom|super ?famicom|(super )?nintendo)(/|$)")
 
 fun classifyExtension(extension: String): MediaKind {
     val lower = extension.lowercase().removePrefix(".")
@@ -17,8 +22,16 @@ fun classifyExtension(extension: String): MediaKind {
         lower in VIDEO_EXTENSIONS -> MediaKind.VIDEO
         lower in AUDIO_EXTENSIONS -> MediaKind.AUDIO
         lower in IMAGE_EXTENSIONS -> MediaKind.IMAGE
+        lower in NES_EXTENSIONS || lower in SNES_EXTENSIONS -> MediaKind.GAME
         else -> MediaKind.OTHER
     }
+}
+
+/** Like [classifyExtension], plus .zip files in a games folder ([relPath] = the file's path in its folder/share). */
+fun classifyFile(extension: String, relPath: String): MediaKind {
+    val kind = classifyExtension(extension)
+    if (kind != MediaKind.OTHER) return kind
+    return if (extension.lowercase() in setOf("zip", "7z") && GAME_FOLDER.containsMatchIn(relPath.substringBeforeLast('/', ""))) MediaKind.GAME else MediaKind.OTHER
 }
 
 /**

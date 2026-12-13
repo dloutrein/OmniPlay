@@ -32,3 +32,6 @@
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Games: the emulator front end's native code calls back into its classes.
+-keep class com.swordfish.libretrodroid.** { *; }

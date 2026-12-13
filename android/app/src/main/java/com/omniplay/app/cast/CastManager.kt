@@ -93,6 +93,18 @@ class CastManager(private val context: Context, private val settingsRepo: Settin
         }
     }
 
+    /** Diagnostic: logs what's casting on the picked TV right now (another app's cast included), for ~20 s. */
+    fun inspectTarget(): String {
+        val target = _target.value ?: return "Pick a TV with the cast button first."
+        if (target.kind != "chromecast") return "Only a Chromecast / Google TV can be inspected."
+        scope.launch(Dispatchers.IO) {
+            log("inspect ${target.name} at ${target.host}")
+            runCatching { CastV2Session.connect(target.host, target.port).inspect() }
+                .onFailure { log("inspect failed: ${it.javaClass.simpleName}: ${it.message}") }
+        }
+        return "Inspecting ${target.name} for 20 seconds… then save the log."
+    }
+
     /** Closes the live-channel connection (and the provider's player on the TV). */
     private fun closeLive() {
         val live = liveSession ?: return

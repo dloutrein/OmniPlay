@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -357,8 +358,9 @@ private fun GuideGrid(state: TvGuideState, isTv: Boolean, now: Long, jumpToNow: 
     LaunchedEffect(dayStart, jumpToNow, viewport > 0) {
         if (viewport <= 0) return@LaunchedEffect
         val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val target = (System.currentTimeMillis() - today - HALF_HOUR).coerceAtLeast(0)
-        scrollX = (target * pxPerMs).coerceIn(0f, maxScroll())
+        // The current time in the middle of the screen.
+        val target = (System.currentTimeMillis() - today).coerceAtLeast(0)
+        scrollX = (target * pxPerMs - viewport / 2f).coerceIn(0f, maxScroll())
     }
 
     // Up/Down keep a fixed reference time — the show on the next channel that's on at that time —
@@ -370,6 +372,8 @@ private fun GuideGrid(state: TvGuideState, isTv: Boolean, now: Long, jumpToNow: 
     var anchor by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var focusedChannel by remember { mutableIntStateOf(-1) }
     var verticalMove by remember { mutableStateOf(false) }
+    /** Left/Right was pressed: the next focused show is centred on its start time. */
+    var horizontalMove by remember { mutableStateOf(false) }
     val rowHeightPx = with(density) { rowHeight.toPx() }
     // Only shows near the visible time range are drawn (a whole day on every channel is thousands of
     // cells, which made the guide crawl on a TV box). The range moves a screen at a time, so
@@ -420,6 +424,27 @@ private fun GuideGrid(state: TvGuideState, isTv: Boolean, now: Long, jumpToNow: 
         }
     }
 
+    // On a TV, opening the guide puts the remote on what's on now on the top channel.
+    var focusedNow by remember { mutableStateOf(false) }
+    val topChannel = state.channels.firstOrNull()
+    LaunchedEffect(isTv, viewport > 0, topChannel?.id, topChannel?.let { state.programs[it.id] != null }) {
+        if (!isTv || focusedNow || viewport <= 0f) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val channel = state.channels.firstOrNull { ch -> state.programs[ch.id]?.any { now >= it.start && now < it.end } == true }
+            ?: return@LaunchedEffect
+        val program = state.programs[channel.id]!!.first { now >= it.start && now < it.end }
+        listState.scrollToItem(state.channels.indexOf(channel))
+        repeat(20) {
+            withFrameNanos { }
+            val requester = requesters[programKey(channel, program)]
+            if (requester != null && runCatching { requester.requestFocus() }.isSuccess) {
+                focusedNow = true
+                anchor = now
+                return@LaunchedEffect
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize().scrollable(scrollState, Orientation.Horizontal)) {
         // Time header.
         Row(Modifier.fillMaxWidth().height(28.dp)) {
@@ -446,8 +471,9 @@ private fun GuideGrid(state: TvGuideState, isTv: Boolean, now: Long, jumpToNow: 
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
-                        Key.DirectionUp -> moveVertically(-1)
-                        Key.DirectionDown -> moveVertically(1)
+                        Key.DirectionUp -> { horizontalMove = false; moveVertically(-1) }
+                        Key.DirectionDown -> { horizontalMove = false; moveVertically(1) }
+                        Key.DirectionLeft, Key.DirectionRight -> { horizontalMove = true; false }
                         else -> false
                     }
                 }
@@ -477,14 +503,17 @@ private fun GuideGrid(state: TvGuideState, isTv: Boolean, now: Long, jumpToNow: 
                                     },
                                     onFocused = {
                                         focusedChannel = channelIndex
-                                        if (verticalMove) {
-                                            // Keep the view where it is; just make sure the show is on screen.
-                                            verticalMove = false
-                                            if (endPx < scrollX || startPx > scrollX + viewport) ensureVisible(startPx, endPx)
-                                        } else {
-                                            // Left/Right (or first focus): this show sets the reference time.
-                                            anchor = if (now in program.start until program.end) now else program.start
-                                            ensureVisible(startPx, endPx)
+                                        verticalMove = false
+                                        if (horizontalMove) {
+                                            // Left/Right to another show: centre the guide on its start time,
+                                            // which becomes the time Up/Down keep to.
+                                            horizontalMove = false
+                                            anchor = max(program.start, dayStart)
+                                            scrollX = (startPx - viewport / 2f).coerceIn(0f, maxScroll())
+                                        } else if (endPx < scrollX || startPx > scrollX + viewport) {
+                                            // Up/Down (or opening the guide) keep the view where it is; only a
+                                            // show entirely off screen brings the time it starts into view.
+                                            scrollX = (startPx - viewport / 2f).coerceIn(0f, maxScroll())
                                         }
                                     },
                                     onClick = { onOpen(program, channel) }
@@ -546,6 +575,9 @@ private fun ProgramCell(
     Box(
         Modifier
             .offset { IntOffset((startPx - scrollX()).roundToInt(), 0) }
+            // A long show is wider than the screen: let it keep its full width (a plain width() is
+            // capped at the row's width, which cut long shows short).
+            .wrapContentWidth(Alignment.Start, unbounded = true)
             .width(width)
             .fillMaxHeight()
             .padding(1.dp)

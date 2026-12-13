@@ -53,6 +53,13 @@
         android:theme="@style/Theme.OmniPlay"
         tools:targetApi="31">
 
+        <!-- Games section: a NES / Super Nintendo game, full screen, landscape. -->
+        <activity
+            android:name=".games.GameActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode"
+            android:theme="@style/Theme.OmniPlay" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

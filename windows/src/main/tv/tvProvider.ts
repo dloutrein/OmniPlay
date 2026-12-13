@@ -53,6 +53,8 @@ export interface TvStream {
   drmType: number;
   /** Drm.ContentId from the stream response (the Vualto content id), for casting. */
   drmContentId: string | null;
+  /** The login session the stream was asked with (the cast receiver uses it to fetch its own). */
+  sessionId?: string | null;
 }
 
 export interface BrowserSignIn {
@@ -237,11 +239,13 @@ export class TvProviderClient {
 
   /** A playable live stream for a channel (the provider app's clientStream request). */
   async streamForChannel(channelId: number): Promise<TvStream> {
-    const body = await this.withSession((session) =>
-      this.http("POST", `${this.config.apiBase}/api/media/clientStream`, {
+    let usedSession: string | null = null;
+    const body = await this.withSession((session) => {
+      usedSession = session;
+      return this.http("POST", `${this.config.apiBase}/api/media/clientStream`, {
         json: { mediaRequest: { item: { contentType: "4", id: channelId }, clientSidePlaylist: false }, sessionID: session }
-      })
-    );
+      });
+    });
     const s: Json = JSON.parse(body);
     if (s.Error) throw new Error(s.Error);
     const url: string | undefined = s.URL || s.Playlist;
@@ -252,7 +256,8 @@ export class TvProviderClient {
       drmToken: s.Drm?.Token || null,
       licenseUrl: "https://widevine-proxy.drm.technology/proxy",
       drmType: s.Drm?.Type ?? -1,
-      drmContentId: s.Drm?.ContentId || null
+      drmContentId: s.Drm?.ContentId || null,
+      sessionId: usedSession
     };
   }
 

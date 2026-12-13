@@ -278,6 +278,24 @@ class TvProviderClient(private val store: TvCredentialStore, private val newDevi
         )
     }
 
+    /**
+     * Diagnostic for casting: asks for the channel's stream a second time, the way the provider's TV
+     * player does (same login, no extra options), and describes the answer for the log.
+     */
+    fun probeSecondStream(channelId: Int, session: String): String = try {
+        val request = JSONObject()
+            .put("mediaRequest", JSONObject().put("IsRestart", false).put("item", JSONObject().put("contentType", 4).put("id", channelId)))
+            .put("sessionID", session)
+        val reply = JSONObject(http("POST", "${config.apiBase}/api/media/clientStream", json = request.toString()))
+        val error = reply.optString("Error")
+        if (error.isNotEmpty()) "refused: $error"
+        else "OK (format ${reply.optInt("MediaFormatID", -1)}, ${if (reply.optString("URL").isNotEmpty()) "has a URL" else "no URL"}, DRM ${if (reply.optJSONObject("Drm") != null) "yes" else "no"})"
+    } catch (e: HttpException) {
+        "HTTP ${e.code}"
+    } catch (e: Exception) {
+        "${e.javaClass.simpleName}: ${e.message}"
+    }
+
     // ---- Session handling ----
 
     /** Runs [call] with the saved session, renewing it with the refresh token when the server refuses it. */

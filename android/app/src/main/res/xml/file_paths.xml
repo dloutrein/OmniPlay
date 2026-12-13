@@ -2,6 +2,8 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- TorrentHandoff downloads .torrent files here before sharing them to a torrent app. -->
     <cache-path name="torrents" path="torrents/" />
+    <!-- Picture viewer → Share, for a file on a network share (copied here first). -->
+    <cache-path name="shared" path="shared/" />
     <!-- Settings → Share log. -->
     <files-path name="logs" path="logs/" />
 </paths>
