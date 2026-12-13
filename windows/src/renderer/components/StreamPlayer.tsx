@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import type { MediaItem, SubtitleTrack } from "../../shared/types.js";
+import type { EmbeddedSubtitleTrack, EmbeddedSubtitlesEvent, MediaItem, SubtitleTrack } from "../../shared/types.js";
 import { displayTitle } from "./CinemaHome.js";
 import { markFinished } from "../lib/nextEpisode.js";
+
+/** A subtitle file next to the video (a <track>), or a track inside it (a live TextTrack). */
+type PlayerSubtitle =
+  | (SubtitleTrack & { key: string; url: string })
+  | (EmbeddedSubtitleTrack & { key: string; live: TextTrack });
+
+/** What the menu and the remembered choice need of a track. */
+interface SubtitleChoice {
+  label: string;
+  language: string;
+}
 
 const SUBTITLE_PREF_KEY = "omniplay.subtitles";
 
@@ -14,7 +25,7 @@ function subtitlePreference(): string | null {
   }
 }
 
-function saveSubtitlePreference(track: SubtitleTrack | null) {
+function saveSubtitlePreference(track: SubtitleChoice | null) {
   try {
     localStorage.setItem(SUBTITLE_PREF_KEY, track ? track.language || track.label : "off");
   } catch {
@@ -23,7 +34,7 @@ function saveSubtitlePreference(track: SubtitleTrack | null) {
 }
 
 /** The track to show at start: the one in the language chosen last time (off otherwise). */
-function initialSubtitle(tracks: SubtitleTrack[]): number {
+function initialSubtitle(tracks: SubtitleChoice[]): number {
   const pref = subtitlePreference();
   if (!pref || pref === "off") return -1;
   const matching = tracks.filter((t) => (t.language || t.label) === pref);
@@ -62,11 +73,11 @@ export default function StreamPlayer({
   const [upNext, setUpNext] = useState<number | null>(null);
   const [resumedAt, setResumedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Subtitle files found next to the video (or in a "Subs" folder), then the ones stored inside
-  // it (MKV…), as <track>s.
-  const [subtitles, setSubtitles] = useState<Array<SubtitleTrack & { url: string }>>([]);
+  // Subtitle files found next to the video (or in a "Subs" folder), as <track>s; then the ones
+  // stored inside it (MKV…), as live text tracks whose cues are added while the file is read.
+  const [subtitles, setSubtitles] = useState<PlayerSubtitle[]>([]);
   const [subtitle, setSubtitle] = useState(-1);
-  // Still reading the subtitles inside the file (it reads the whole file: slower from a share).
+  // Still looking for (or reading) the subtitles inside the file.
   const [findingEmbedded, setFindingEmbedded] = useState(false);
   // Chosen in the menu: tracks arriving later don't change it.
   const pickedSubtitle = useRef(false);
@@ -75,43 +86,103 @@ export default function StreamPlayer({
     if (item.kind !== "video") return;
     let cancelled = false;
     const urls: string[] = [];
-    let all: Array<SubtitleTrack & { url: string }> = [];
+    let all: PlayerSubtitle[] = [];
+    let embeddedKey: string | null = null;
+    let live: TextTrack[] = [];
+    // Events that came before the reply naming their reading.
+    const early: EmbeddedSubtitlesEvent[] = [];
     pickedSubtitle.current = false;
     setSubtitles([]);
     setSubtitle(-1);
-    const add = (tracks: SubtitleTrack[]) => {
-      if (cancelled || tracks.length === 0) return;
-      const withUrls = tracks.map((t) => ({ ...t, url: URL.createObjectURL(new Blob([t.vtt], { type: "text/vtt" })) }));
-      urls.push(...withUrls.map((t) => t.url));
-      all = [...all, ...withUrls];
-      setSubtitles(all);
-      if (!pickedSubtitle.current) setSubtitle(initialSubtitle(all));
+    const publish = (list: PlayerSubtitle[]) => {
+      all = list;
+      setSubtitles(list);
+      if (!pickedSubtitle.current) setSubtitle(initialSubtitle(list));
     };
-    // Files next to the video first (quick), so the ones inside it only add to the menu.
+    const addCues = (cues: EmbeddedSubtitlesEvent["cues"]) =>
+      cues.forEach((list, i) => {
+        const track = live[i];
+        if (!track) return;
+        for (const c of list) {
+          try {
+            track.addCue(new VTTCue(c.start, c.end, c.text));
+          } catch {
+            // a cue the browser won't take (bad times): skipped
+          }
+        }
+      });
+    const onEvent = (event: EmbeddedSubtitlesEvent) => {
+      if (cancelled) return;
+      if (embeddedKey == null) {
+        early.push(event);
+        return;
+      }
+      if (event.key !== embeddedKey) return;
+      addCues(event.cues);
+      if (event.done) setFindingEmbedded(false);
+    };
+    const unsubscribe = window.api.onEmbeddedSubtitles(onEvent);
     setFindingEmbedded(true);
+    // Files next to the video first (quick), then the tracks inside it, listed from its header at
+    // once; their text keeps coming while ffmpeg reads the file.
     void window.api
       .findSubtitles(item)
-      .then(add)
+      .then((tracks) => {
+        if (cancelled || tracks.length === 0) return;
+        const files = tracks.map((t, i) => ({ ...t, key: `file-${i}`, url: URL.createObjectURL(new Blob([t.vtt], { type: "text/vtt" })) }));
+        urls.push(...files.map((t) => t.url));
+        publish([...all, ...files]);
+      })
       .catch(() => {})
-      .then(() => window.api.findEmbeddedSubtitles(item))
-      .then(add)
-      .catch(() => {})
-      .finally(() => {
+      .then(() => (cancelled ? null : window.api.startEmbeddedSubtitles(item)))
+      .then((found) => {
+        if (cancelled) {
+          if (found && !found.done) window.api.stopEmbeddedSubtitles(found.key);
+          return;
+        }
+        const m = mediaRef.current;
+        if (!found || found.tracks.length === 0 || !m) {
+          setFindingEmbedded(false);
+          if (found && !found.done) window.api.stopEmbeddedSubtitles(found.key);
+          return;
+        }
+        embeddedKey = found.key;
+        live = found.tracks.map((t) => {
+          const track = m.addTextTrack("subtitles", t.label, t.language);
+          track.mode = "hidden";
+          return track;
+        });
+        addCues(found.cues);
+        early.splice(0).forEach(onEvent);
+        publish([...all, ...found.tracks.map((t, i) => ({ ...t, key: `embedded-${i}`, live: live[i] }))]);
+        if (found.done) setFindingEmbedded(false);
+      })
+      .catch(() => {
         if (!cancelled) setFindingEmbedded(false);
       });
     return () => {
       cancelled = true;
+      unsubscribe();
+      if (embeddedKey) window.api.stopEmbeddedSubtitles(embeddedKey);
       urls.forEach((u) => URL.revokeObjectURL(u));
+      live.forEach((t) => (t.mode = "disabled"));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id]);
 
-  // Only the chosen track shows (the <track> elements start disabled).
+  // Only the chosen track shows. <track> files stay disabled otherwise (not loaded); live tracks
+  // stay hidden (still taking cues).
   useEffect(() => {
     const m = mediaRef.current;
     if (!m) return;
+    const chosen = subtitles[subtitle];
     const apply = () => {
-      for (let i = 0; i < m.textTracks.length; i++) m.textTracks[i].mode = i === subtitle ? "showing" : "disabled";
+      for (let i = 0; i < m.textTracks.length; i++) {
+        const t = m.textTracks[i];
+        const isLive = subtitles.some((s) => "live" in s && s.live === t);
+        const isChosen = !!chosen && ("live" in chosen ? chosen.live === t : t.id === chosen.key);
+        t.mode = isChosen ? "showing" : isLive ? "hidden" : "disabled";
+      }
     };
     apply();
     // A track element's TextTrack can appear a moment after it's rendered.
@@ -207,13 +278,13 @@ export default function StreamPlayer({
                 >
                   <option value={-1}>Off</option>
                   {subtitles.map((t, i) => (
-                    <option key={t.url} value={i} title={t.fileName}>
+                    <option key={t.key} value={i} title={t.fileName}>
                       {t.label}
                     </option>
                   ))}
                   {findingEmbedded && (
                     <option value={-2} disabled>
-                      Looking for more…
+                      {subtitles.some((s) => "live" in s) ? "Still reading the file…" : "Looking for more…"}
                     </option>
                   )}
                 </select>
@@ -228,9 +299,9 @@ export default function StreamPlayer({
           <audio {...common} />
         ) : (
           <video {...common}>
-            {subtitles.map((t) => (
-              <track key={t.url} kind="subtitles" src={t.url} label={t.label} srcLang={t.language || undefined} />
-            ))}
+            {subtitles.map((t) =>
+              "url" in t ? <track key={t.key} id={t.key} kind="subtitles" src={t.url} label={t.label} srcLang={t.language || undefined} /> : null
+            )}
           </video>
         )}
         {ended && upNext != null && next && (

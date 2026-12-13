@@ -20,6 +20,8 @@ import type {
   SearchResultItem,
   SiteProfile,
   SubtitleTrack,
+  EmbeddedSubtitles,
+  EmbeddedSubtitlesEvent,
   TorrentStatus,
   TvChannel,
   TvProgram,
@@ -112,8 +114,15 @@ export interface PreloadApi {
   closeNetworkStream(token: string): Promise<void>;
   /** Subtitle files next to a video (or in a subfolder such as "Subs/"), as WebVTT. Empty when none. */
   findSubtitles(item: MediaItem): Promise<SubtitleTrack[]>;
-  /** Subtitles stored inside the video file (MKV…), as WebVTT. Slower (reads the whole file). Empty when none. */
-  findEmbeddedSubtitles(item: MediaItem): Promise<SubtitleTrack[]>;
+  /**
+   * Subtitles stored inside the video file (MKV…): its tracks at once (null/none when there are
+   * none), with the cues read so far; the rest arrives through onEmbeddedSubtitles as the file is read.
+   */
+  startEmbeddedSubtitles(item: MediaItem): Promise<EmbeddedSubtitles | null>;
+  /** The player closed: stops reading the file (unless another player is waiting for it). */
+  stopEmbeddedSubtitles(key: string): void;
+  /** More cues of an embedded-subtitles reading. Returns an unsubscribe function. */
+  onEmbeddedSubtitles(callback: (event: EmbeddedSubtitlesEvent) => void): () => void;
   /** Prompts for a save location and saves a full local copy of a network item. Null if the user cancels. */
   downloadNetworkItem(item: MediaItem): Promise<string | null>;
   /**

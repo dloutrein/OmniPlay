@@ -210,6 +210,33 @@ export interface ScanProgressEvent {
 }
 
 /** An external subtitle file found next to a video (see shared/subtitles.ts), ready for a <track>. */
+/** A subtitle track stored inside a video file (its text arrives separately, as it's read). */
+export interface EmbeddedSubtitleTrack {
+  /** "Français canadien", "English (Forced)"… */
+  label: string;
+  /** ISO 639-1 code, "" when unknown. */
+  language: string;
+  /** "Track 3 in the video file". */
+  fileName: string;
+}
+
+/** A video's embedded subtitles: its tracks, and the cues read so far for each (same order). */
+export interface EmbeddedSubtitles {
+  /** Names this reading in later events and in stopEmbeddedSubtitles. */
+  key: string;
+  tracks: EmbeddedSubtitleTrack[];
+  cues: Array<Array<{ start: number; end: number; text: string }>>;
+  /** The whole file has been read. */
+  done: boolean;
+}
+
+/** More cues read since the last event (per track, same order as the tracks); done at the end. */
+export interface EmbeddedSubtitlesEvent {
+  key: string;
+  cues: Array<Array<{ start: number; end: number; text: string }>>;
+  done: boolean;
+}
+
 export interface SubtitleTrack {
   /** "English", "French (Forced)"… */
   label: string;
