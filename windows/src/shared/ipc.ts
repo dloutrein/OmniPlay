@@ -16,6 +16,8 @@ export const IPC = {
   libraryScan: "library:scan",
   libraryGetItems: "library:getItems",
   libraryOpenItem: "library:openItem",
+  libraryDeleteItem: "library:deleteItem",
+  libraryCopyImage: "library:copyImage",
   metadataScan: "metadata:scan",
   metadataScanProgress: "metadata:scanProgress",
   metadataScanCancel: "metadata:scanCancel",

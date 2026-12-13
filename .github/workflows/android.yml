@@ -41,6 +41,21 @@ jobs:
         run: |
           yes | sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null || true
 
+      # The Games section's emulators (libretro cores, built by the libretro project): FCEUmm for
+      # NES, Snes9x for SNES, for each CPU type the app ships for. Not kept in the repo.
+      - name: Fetch the NES / SNES emulators
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            mkdir -p app/src/main/jniLibs/$abi
+            for core in fceumm snes9x; do
+              curl -fsSL --retry 3 -o /tmp/core.zip "https://buildbot.libretro.com/nightly/android/latest/$abi/${core}_libretro_android.so.zip"
+              unzip -o -q /tmp/core.zip -d /tmp/core
+              # Android only installs native libraries named lib*.so.
+              mv /tmp/core/${core}_libretro_android.so app/src/main/jniLibs/$abi/lib${core}_libretro_android.so
+              test -f app/src/main/jniLibs/$abi/lib${core}_libretro_android.so || { echo "missing $core for $abi"; ls app/src/main/jniLibs/$abi; exit 1; }
+            done
+          done
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
@@ -55,6 +70,9 @@ jobs:
         run: |
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -l omniplay.apk | grep -q "lib/$abi/libtorrent4j.so" || { echo "missing lib/$abi/libtorrent4j.so"; exit 1; }
+            for core in fceumm snes9x; do
+              unzip -l omniplay.apk | grep -q "lib/$abi/lib${core}_libretro_android.so" || { echo "missing $core for $abi"; exit 1; }
+            done
           done
 
       - name: Publish release

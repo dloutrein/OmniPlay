@@ -147,6 +147,13 @@ export function registerTvHandlers(): void {
   ipcMain.handle(IPC.tvCastLive, (_e, targetId: string, channelId: number, channelName: string) =>
     wrap(async () => {
       const stream = await client.streamForChannel(channelId);
+      // The program on now and the channel's details (the provider's player needs them; see loadLive).
+      const nowMs = Date.now();
+      const programs = await client.guide([channelId], nowMs - 6 * 3600_000, nowMs + 3600_000).catch(() => []);
+      const onNow = programs.find((p) => p.channelId === channelId && p.start <= nowMs && nowMs < p.end);
+      const channel = (await client.myPlanChannels(false).catch(() => [])).find((c) => c.id === channelId);
+      // key = "<airing id>-<program id>-<start>"
+      const [airing, programId] = (onNow?.key ?? "").split("-").map((n) => Number(n));
       await getCastController().startLive(
         targetId,
         {
@@ -157,7 +164,16 @@ export function registerTvHandlers(): void {
           drmToken: stream.drmToken,
           drmLicenseUrl: stream.licenseUrl,
           drmType: stream.drmType,
-          drmContentId: stream.drmContentId
+          drmContentId: stream.drmContentId,
+          sessionId: stream.sessionId,
+          channelId,
+          scheduleId: Number.isFinite(airing) ? airing : null,
+          programId: Number.isFinite(programId) ? programId : null,
+          programTitle: onNow?.title ?? null,
+          programStart: onNow ? Math.floor(onNow.start / 1000) : null,
+          programEnd: onNow ? Math.floor(onNow.end / 1000) : null,
+          channelNumber: channel?.number ?? null,
+          channelLogo: channel?.logoUrl ?? null
         },
         channelName
       );

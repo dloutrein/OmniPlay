@@ -47,6 +47,10 @@ export interface PreloadApi {
   getLibraryItems(): Promise<MediaItem[]>;
   /** Opens a local-device item with the OS's default app. Not valid for network items. */
   openItem(item: MediaItem): Promise<void>;
+  /** Deletes the item's file (a local one goes to the Recycle Bin) and drops it from the library. */
+  deleteItem(item: MediaItem): Promise<void>;
+  /** Copies a picture to the clipboard, to paste it into another app. */
+  copyImage(item: MediaItem): Promise<void>;
   /**
    * Fills in title/year/length/cover art for every video/audio item not yet checked (win or lose
    * — see MediaItem.infoFetched), local and network, and writes a metadata sidecar file next to

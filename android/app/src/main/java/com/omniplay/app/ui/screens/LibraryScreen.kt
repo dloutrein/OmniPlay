@@ -320,6 +320,7 @@ fun LibraryScreen(
                 onOpenGuide = onOpenTv,
                 onPlay = { item ->
                     when {
+                        item.kind == MediaKind.GAME -> com.omniplay.app.games.Games.launch(context, item)
                         castTarget != null && item.kind != MediaKind.OTHER -> viewModel.castItem(item)
                         item.sourceType == MediaSourceType.NETWORK -> viewModel.playNetworkItem(item)
                         else -> viewModel.playLocalItem(context, item)
@@ -355,6 +356,8 @@ fun LibraryScreen(
             tagFilter = selectedTags,
             onOpen = { item: MediaItem ->
                 when {
+                    // Games play in the app's emulator (not on a TV).
+                    item.kind == MediaKind.GAME -> com.omniplay.app.games.Games.launch(context, item)
                     // A TV is chosen with the Cast button: play it there instead.
                     castTarget != null && item.kind != MediaKind.OTHER -> viewModel.castItem(item)
                     // Pictures are shown in the app (local or on a share).

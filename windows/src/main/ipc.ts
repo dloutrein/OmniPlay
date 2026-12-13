@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell } from "electron";
 import { readFile } from "node:fs/promises";
 import { IPC } from "../shared/ipc.js";
 import type { FetchSources, LocalFolder, MediaItem, NetworkShare, SiteProfile } from "../shared/types.js";
@@ -17,7 +17,8 @@ import {
   updateTorrentDownloadFolder, setFolderExcluded, setShowExcludedFolders } from "./settings.js";
 import { libraryScanStatus, scanLibrary, withConfirmation } from "./library/libraryScan.js";
 import { relPathFromMediaPath, testShareConnection } from "./network/smbClient.js";
-import { downloadRawFile } from "./network/smbRawClient.js";
+import { closeRawFile, downloadRawFile, openRawFile, readRawRange, toSmbPath } from "./network/smbRawClient.js";
+import { connectShare, smbDelete } from "./transfer/smbWrite.js";
 import { ensureStreamServer, registerLocalStream, registerStream, unregisterStream } from "./network/streamServer.js";
 import { searchSites } from "./search/siteSearch.js";
 import { clearLog, log, logPath } from "./log.js";
@@ -28,7 +29,7 @@ import { registerRemoteHandlers } from "./remote/remoteIpc.js";
 import { registerCastHandlers } from "./cast/castIpc.js";
 import { registerTvHandlers } from "./tv/tvIpc.js";
 import { registerTorrentHandlers } from "./torrent/torrentIpc.js";
-import { applyManualEdit, applyMetadata, clearMetadata, getAllItems, setTitleForFetch, titleIsManual } from "./db.js";
+import { applyManualEdit, applyMetadata, clearMetadata, getAllItems, pruneItems, setTitleForFetch, titleIsManual } from "./db.js";
 import { readSidecar, scanMetadataForLibrary, writeSidecar } from "./metadata/metadataScanner.js";
 import { searchCandidates } from "./metadata/fetchCandidates.js";
 import { findSubtitles } from "./subtitles/subtitleFinder.js";
@@ -202,6 +203,45 @@ export function registerIpcHandlers(): void {
     }
     const openError = await shell.openPath(item.path);
     if (openError) throw new Error(openError);
+  });
+
+  ipcMain.handle(IPC.libraryDeleteItem, async (_e, item: MediaItem) => {
+    if (item.source.type === "local") {
+      await shell.trashItem(item.path);
+    } else {
+      const shareId = item.source.shareId;
+      const share = getSettings().networkShares.find((s) => s.id === shareId);
+      if (!share) throw new Error("The network share for this file is no longer configured.");
+      const client = connectShare(share);
+      try {
+        await smbDelete(client, toSmbPath(relPathFromMediaPath(share, item.path)));
+      } finally {
+        client.close();
+      }
+    }
+    log("library", `deleted ${item.path}`);
+    await pruneItems((i) => i.id === item.id);
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.libraryChanged);
+  });
+
+  ipcMain.handle(IPC.libraryCopyImage, async (_e, item: MediaItem) => {
+    let image: Electron.NativeImage;
+    if (item.source.type === "local") {
+      image = nativeImage.createFromPath(item.path);
+    } else {
+      const shareId = item.source.shareId;
+      const share = getSettings().networkShares.find((s) => s.id === shareId);
+      if (!share) throw new Error("The network share for this file is no longer configured.");
+      const handle = await openRawFile(share, relPathFromMediaPath(share, item.path));
+      try {
+        image = nativeImage.createFromBuffer(await readRawRange(handle, 0, handle.size));
+      } finally {
+        await closeRawFile(handle);
+      }
+    }
+    if (image.isEmpty()) throw new Error("This picture's format can't be copied (try a JPEG or PNG).");
+    // Electron 45's clipboard takes W3C-style items: the picture as PNG.
+    await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(image.toPNG())], { type: "image/png" }) })]);
   });
 
   ipcMain.handle(IPC.networkScan, async () => {

@@ -91,7 +91,8 @@ fun PlayerOverlay(
         // file, try the device's other decoders before giving up.
         // Extension renderers on: the device's own decoders first, and ffmpeg for audio none of
         // them (or the TV/soundbar) can take, e.g. Dolby Digital Plus, DTS or TrueHD.
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        // (With the audio delay set in the player's menu applied to the audio output.)
+        val renderers = com.omniplay.app.playback.AudioSync.renderersFactory(context).setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         ExoPlayer.Builder(context, renderers)
             // Wrapped so side-loaded subtitles (file:// copies in the cache) open too, whatever
@@ -106,6 +107,11 @@ fun PlayerOverlay(
                 addAnalyticsListener(diagnostics)
                 playWhenReady = true
             }
+    }
+    // Picture filter (old TV looks) picked in the player's menu; on from the start if one was picked before.
+    var filtersInstalled by remember {
+        com.omniplay.app.playback.VideoFilters.load(context)
+        mutableStateOf(com.omniplay.app.playback.VideoFilters.ensureInstalled(player, installed = false, playing = false))
     }
     // Resume where you left off: the position is saved every few seconds and when closing.
     val resume = remember { com.omniplay.app.playback.ResumeStore(context) }
@@ -182,7 +188,7 @@ fun PlayerOverlay(
         }
     }
 
-    var controlsVisible by remember { mutableStateOf(true) }
+    var controlsVisible by remember { mutableStateOf(false) }
     val prefs = remember { context.getSharedPreferences("player", android.content.Context.MODE_PRIVATE) }
     var showInfo by remember { mutableStateOf(prefs.getBoolean(SHOW_INFO_KEY, false)) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -204,6 +210,16 @@ fun PlayerOverlay(
         }
     }
 
+    // The settings button follows the player's controls. Their show/hide callback can be missed
+    // (e.g. when playback starts without them), so their actual state is checked too.
+    LaunchedEffect(playerView) {
+        while (true) {
+            kotlinx.coroutines.delay(500)
+            val view = playerView ?: continue
+            val visible = view.isControllerFullyVisible
+            if (controlsVisible != visible) controlsVisible = visible
+        }
+    }
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -310,6 +326,13 @@ fun PlayerOverlay(
                                 settingsOpen = false
                             }
                         )
+                        androidx.compose.material3.HorizontalDivider()
+                        AudioDelayControl()
+                        androidx.compose.material3.HorizontalDivider()
+                        VideoFilterMenu { filter ->
+                            com.omniplay.app.playback.VideoFilters.select(context, filter)
+                            filtersInstalled = com.omniplay.app.playback.VideoFilters.ensureInstalled(player, filtersInstalled, playing = true)
+                        }
                     }
                 }
             }

@@ -4,7 +4,7 @@ import com.omniplay.app.model.MediaItem
 import com.omniplay.app.model.MediaKind
 import com.omniplay.app.model.MediaSourceType
 import com.omniplay.app.model.NetworkShare
-import com.omniplay.app.model.classifyExtension
+import com.omniplay.app.model.classifyFile
 import jcifs.smb.SmbFile
 import com.omniplay.app.library.IndexedFolder
 import com.omniplay.app.library.IndexedSubfolder
@@ -115,7 +115,7 @@ class SmbShareBrowser(
                         continue
                     }
                     val extension = childName.substringAfterLast('.', "")
-                    val kind = classifyExtension(extension)
+                    val kind = classifyFile(extension, childRel)
                     if (kind == MediaKind.OTHER) continue
                     val mediaPath = "smb://${share.id}/$childRel"
                     batch += MediaItem(

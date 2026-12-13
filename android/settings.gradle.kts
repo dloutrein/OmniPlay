@@ -17,6 +17,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // LibretroDroid (the emulator front end for the Games section) is published there only.
+        maven("https://jitpack.io") { content { includeGroup("com.github.Swordfish90") } }
     }
 }
 

@@ -8,3 +8,5 @@ build/
 .externalNativeBuild
 .cxx
 local.properties
+# NES / SNES emulators, downloaded at build time (see .github/workflows/android.yml).
+/app/src/main/jniLibs/*/lib*_libretro_android.so

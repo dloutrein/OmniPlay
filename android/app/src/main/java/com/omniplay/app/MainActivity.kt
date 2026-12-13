@@ -47,12 +47,14 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -64,7 +66,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
@@ -89,6 +93,7 @@ private val TABS = listOf(
     BottomTab("folders", "Folders", Icons.Outlined.Folder, Icons.Rounded.Folder),
     BottomTab("tv", "TV", Icons.Outlined.LiveTv, Icons.Rounded.LiveTv),
     BottomTab("audio", "Audio", Icons.Outlined.Headphones, Icons.Rounded.Headphones),
+    BottomTab("games", "Games", Icons.Outlined.SportsEsports, Icons.Rounded.SportsEsports),
     BottomTab("downloads", "Downloads", Icons.Outlined.Download, Icons.Rounded.Download),
     BottomTab("settings", "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)
 )
@@ -283,6 +288,20 @@ private fun OmniPlayApp(
         }
     }
 
+    // On a TV, Back at Home (nothing left to go back to) asks before leaving the app. Registered
+    // before the screens, so anything they do with Back comes first.
+    var confirmExit by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = isTv && currentRoute == "home") { confirmExit = true }
+    if (confirmExit) {
+        val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            title = { Text("Exit OmniPlay?") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmExit = false; activity?.finish() }) { Text("Exit") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmExit = false }) { Text("Cancel") } }
+        )
+    }
+
     val drawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val current = tabs.firstOrNull { it.route == currentRoute } ?: tabs.first()
@@ -296,6 +315,7 @@ private fun OmniPlayApp(
             composable("folders") { LibraryScreen(viewModel, isTv, onPickImage, showFolders = true, onOpenTv = { goTo("tv") }) }
             composable("tv") { TvScreen(isTv) }
             composable("audio") { com.omniplay.app.ui.screens.AudioScreen(isTv) }
+            composable("games") { com.omniplay.app.ui.screens.GamesScreen(viewModel, isTv) }
             composable("downloads") { DownloadsScreen(viewModel, onOpenTorrentFile) }
             composable("settings") { SettingsScreen(viewModel, onPickFolder, onChangeFolder) }
         }
@@ -411,13 +431,33 @@ private fun OmniPlayApp(
     tvPlaying?.let { com.omniplay.app.ui.components.TvPlayerOverlay(it.stream, it.channelName, tvController::closePlayer) }
 
     val viewingImage by viewModel.viewingImage.collectAsState()
+    // Android's own "Allow deletion?" for a gallery picture; the file is gone once it's allowed.
+    var pendingDelete by remember { androidx.compose.runtime.mutableStateOf<com.omniplay.app.model.MediaItem?>(null) }
+    val confirmSystemDelete = androidx.activity.compose.rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val item = pendingDelete
+        pendingDelete = null
+        if (result.resultCode == android.app.Activity.RESULT_OK && item != null) viewModel.removeDeleted(item)
+    }
     viewingImage?.let { view ->
         val shares = viewModel.settings.collectAsState().value.networkShares
         com.omniplay.app.ui.components.ImageViewerOverlay(
             images = view.images,
             start = view.start,
             model = { com.omniplay.app.artwork.imageModel(it, shares) },
-            onClose = { viewModel.closeImage() }
+            onClose = { viewModel.closeImage() },
+            onShare = { item ->
+                scope.launch { viewModel.shareIntent(context, item)?.let { runCatching { context.startActivity(it) } } }
+            },
+            onDelete = { item ->
+                scope.launch {
+                    viewModel.deleteFile(context, item)?.let { sender ->
+                        pendingDelete = item
+                        confirmSystemDelete.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
+                    }
+                }
+            }
         )
     }
 

@@ -776,7 +776,7 @@ class LibraryViewModel : ViewModel() {
             MediaKind.VIDEO -> "video/*"
             MediaKind.AUDIO -> "audio/*"
             MediaKind.IMAGE -> "image/*"
-            MediaKind.OTHER -> "*/*"
+            MediaKind.GAME, MediaKind.OTHER -> "*/*"
         }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(Uri.parse(item.path), mimeType)
@@ -863,6 +863,37 @@ class LibraryViewModel : ViewModel() {
 
     fun closeImage() {
         _viewingImage.value = null
+    }
+
+    /** A "Share" chooser for a picture (a file on a share is copied to the phone first). */
+    suspend fun shareIntent(context: Context, item: MediaItem): android.content.Intent? = runCatching {
+        com.omniplay.app.library.ImageActions.shareIntent(context, item, item.shareId?.let { settingsRepo.shareById(it) })
+    }.onFailure { showMessage("Couldn't share ${item.name}: ${it.message ?: it.javaClass.simpleName}") }.getOrNull()
+
+    /**
+     * Deletes a picture's file. Returns the system's confirmation to show when Android asks the user
+     * itself (a gallery file); [removeDeleted] then drops it once they allow it.
+     */
+    suspend fun deleteFile(context: Context, item: MediaItem): android.content.IntentSender? {
+        val share = item.shareId?.let { settingsRepo.shareById(it) }
+        return when (val r = com.omniplay.app.library.ImageActions.delete(context, item, share)) {
+            is com.omniplay.app.library.ImageActions.DeleteResult.Done -> { removeDeleted(item); null }
+            is com.omniplay.app.library.ImageActions.DeleteResult.NeedsConfirmation -> r.sender
+            is com.omniplay.app.library.ImageActions.DeleteResult.Failed -> { showMessage(r.message); null }
+        }
+    }
+
+    /** Drops a deleted file from the library and the open picture viewer. */
+    fun removeDeleted(item: MediaItem) {
+        _localItems.update { list -> list.filterNot { it.id == item.id } }
+        _networkItems.update { list -> list.filterNot { it.id == item.id } }
+        _viewingImage.value?.let { view ->
+            val i = view.images.indexOfFirst { it.id == item.id }
+            val rest = view.images.filterNot { it.id == item.id }
+            _viewingImage.value = if (rest.isEmpty()) null else ImageView(rest, (if (i >= 0) i else view.start).coerceAtMost(rest.size - 1))
+        }
+        viewModelScope.launch { saveLibraryCache() }
+        showMessage("Deleted ${item.name}")
     }
 
     /**

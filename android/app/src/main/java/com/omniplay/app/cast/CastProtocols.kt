@@ -44,7 +44,19 @@ data class CastLiveStream(
     val drmContentId: String?,
     /** The TV provider channel id and session (the receiver's own status lists both as channel_id / session_id). */
     val channelId: Int? = null,
-    val sessionId: String? = null
+    val sessionId: String? = null,
+    /**
+     * The program on now: its airing id and start/end (epoch seconds). The provider's player ignores the
+     * stream URL and looks the channel up itself, and only treats it as live when now is inside this window.
+     */
+    val scheduleId: Int? = null,
+    val programStart: Long? = null,
+    val programEnd: Long? = null,
+    /** The rest of what the provider's app sends (seen by inspecting its cast). */
+    val programId: Int? = null,
+    val programTitle: String? = null,
+    val channelNumber: Int? = null,
+    val channelLogo: String? = null
 )
 
 interface CastPlayer {
@@ -74,7 +86,7 @@ private const val SENDER = "sender-omniplay"
  * A Cast message for the log: secrets (tokens, licence details, signed URL query strings) shown
  * only by their length, and long messages cut, so the log can be shared.
  */
-fun redactForLog(json: JSONObject): String {
+fun redactForLog(json: JSONObject, maxLength: Int = 1500): String {
     fun clean(v: Any?, key: String): Any? = when (v) {
         is JSONObject -> JSONObject().also { o -> v.keys().forEach { k -> o.put(k, clean(v.opt(k), k)) } }
         is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(clean(v.opt(i), key)) }
@@ -85,7 +97,7 @@ fun redactForLog(json: JSONObject): String {
         else -> v
     }
     val text = (clean(json, "") as JSONObject).toString()
-    return if (text.length > 1500) text.take(1500) + "…" else text
+    return if (text.length > maxLength) text.take(maxLength) + "…" else text
 }
 
 private fun castLog(message: String) = com.omniplay.app.log.AppLog.log("cast", message)
@@ -374,28 +386,45 @@ class CastV2Session private constructor(private val socket: SSLSocket) : CastPla
     fun loadLive(stream: CastLiveStream, title: String) {
         trace = true
         castLog("live \"$title\": format ${stream.mediaFormatId}, drm type ${stream.drmType}, token ${if (stream.drmToken != null) "yes" else "no"}, channel ${stream.channelId}, session ${if (stream.sessionId != null) "yes" else "no"}")
+        // Field for field what the provider's own app sends for a live program (inspected on the TV).
+        val now = System.currentTimeMillis() / 1000
+        val start = stream.programStart?.takeIf { it <= now } ?: (now - 60)
+        val end = stream.programEnd?.takeIf { it > now } ?: (now + 3600)
+        val program = stream.programTitle ?: title
         val metadata = JSONObject().put("metadataType", 1)
-            .put("content_type", 4) // LIVE_TV
-            .put("key_title", title)
+            .put("content_type", 1)
+            .put("key_title", program)
+            .put("program_title", program)
             .put("channel_name", title)
-            .put("resume_position", 0)
+            .put("resume_position", (now - start) * 1000)
             .put("favorite_state", 0)
             .put("advisory_type", 0)
             .put("tier_state", 0)
             .put("subtitles", 0)
             .put("restart_state", 0)
             .put("descriptive_audio_state", 0)
+            .put("program_is_vcloud", 0)
             .put("live_state", 1)
+            .put("show_time_state", 0)
+            .put("restart_available_state", 0)
             .put("media_format_id", stream.mediaFormatId)
-            .put("trick_mode", -1)
+            .put("trick_mode", 1)
+            .put("start_time", start)
+            .put("end_time", end)
+            .put("program_progress", (((now - start) * 100) / (end - start).coerceAtLeast(1)).toInt())
         stream.sessionId?.let { metadata.put("cast_session_id", it) }
         stream.channelId?.let { metadata.put("channel_id", it) }
+        stream.scheduleId?.takeIf { it > 0 }?.let { metadata.put("schedule_id", it) }
+        stream.programId?.takeIf { it > 0 }?.let { metadata.put("program_id", it) }
+        stream.channelNumber?.let { metadata.put("channel_number", it) }
+        stream.channelLogo?.let { metadata.put("channel_url", it) }
         stream.drmToken?.let { token ->
             metadata.put("drm_license_url", stream.drmLicenseUrl).put("drm_token", token).put("drm_type", stream.drmType)
             stream.drmContentId?.let { metadata.put("contentId", it) }
         }
+        // As the provider's app builds it: no stream type ("NONE"), and the LOAD has no autoplay flag.
         val media = JSONObject().put("contentId", stream.url).put("contentUrl", stream.url)
-            .put("contentType", "video/mp4").put("streamType", "BUFFERED").put("metadata", metadata)
+            .put("contentType", "video/mp4").put("streamType", "NONE").put("metadata", metadata)
         val lang = if (java.util.Locale.getDefault().language == "fr") "fr" else "en"
         val config = JSONObject().put("command", "config").put(
             "config",
@@ -417,7 +446,7 @@ class CastV2Session private constructor(private val socket: SSLSocket) : CastPla
             Thread.sleep(300)
             castLog("→ LOAD: ${redactForLog(media)}")
             send(NS_MEDIA, transportId!!, JSONObject().put("type", "LOAD").put("requestId", requestIds.getAndIncrement())
-                .put("autoplay", true).put("currentTime", 0).put("media", media))
+                .put("currentTime", 0).put("media", media))
             // Wait until it plays, or says no, or closes (up to 25 s).
             val until = System.currentTimeMillis() + 25_000
             while (liveOutcome == null && !closed && System.currentTimeMillis() < until) Thread.sleep(200)
@@ -442,6 +471,38 @@ class CastV2Session private constructor(private val socket: SSLSocket) : CastPla
     override fun status(): CastPlayback? {
         transportId?.let { runCatching { request(NS_MEDIA, it, JSONObject().put("type", "GET_STATUS"), 5000) } }
         return if (closed) CastPlayback("stopped", last?.position ?: 0.0, last?.duration ?: 0.0) else last
+    }
+
+    /**
+     * Diagnostic: looks at what another app (e.g. the TV provider's own app) is casting, without
+     * touching it. Logs the TV's apps, the media as that app loaded it, and what the TV says for a while.
+     */
+    fun inspect(listenMs: Long = 20_000) {
+        trace = true
+        val status = request(NS_RECEIVER, "receiver-0", JSONObject().put("type", "GET_STATUS"))
+        val apps = status.optJSONObject("status")?.optJSONArray("applications") ?: JSONArray()
+        castLog("inspect: ${apps.length()} app(s) running")
+        for (i in 0 until apps.length()) {
+            val app = apps.getJSONObject(i)
+            val transport = app.optString("transportId")
+            if (transport.isEmpty()) continue
+            castLog("inspect: app ${app.optString("appId")} \"${app.optString("displayName")}\"")
+            if (app.optBoolean("isIdleScreen")) continue
+            send(NS_CONNECTION, transport, JSONObject().put("type", "CONNECT"))
+            val media = runCatching { request(NS_MEDIA, transport, JSONObject().put("type", "GET_STATUS"), 5000) }.getOrNull()
+            if (media != null) {
+                // In full (secrets still hidden), in pieces so nothing is cut.
+                redactForLog(media, Int.MAX_VALUE).chunked(1500).forEachIndexed { n, part -> castLog("inspect media [${n + 1}]: $part") }
+            }
+            val namespaces = app.optJSONArray("namespaces")
+            if (namespaces?.toString()?.contains(NS_PROVIDER) == true) {
+                send(NS_PROVIDER, transport, JSONObject().put("command", "METADATA_STATUS"))
+                send(NS_PROVIDER, transport, JSONObject().put("command", "STATE"))
+            }
+        }
+        Thread.sleep(listenMs)
+        castLog("inspect: done")
+        close()
     }
 
     override fun stop() {

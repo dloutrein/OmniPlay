@@ -1335,6 +1335,16 @@ h1, h2 { font-family: var(--display); letter-spacing: -0.01em; }
 .image-viewer-nav.prev { left: 16px; }
 .image-viewer-nav.next { right: 16px; }
 .image-viewer-close { top: 16px; right: 16px; width: 40px; height: 40px; font-size: 18px; }
+.image-viewer-actions { position: absolute; top: 16px; right: 16px; display: flex; gap: 8px; }
+.image-viewer-actions button, .image-viewer-confirm button {
+  border: 0; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: #fff; cursor: pointer; height: 40px; min-width: 40px; padding: 0 14px; font-size: 14px;
+}
+.image-viewer-actions button:hover, .image-viewer-confirm button:hover { background: rgba(255, 255, 255, 0.2); }
+.image-viewer-confirm {
+  position: absolute; top: 68px; right: 16px; display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 8px 8px 14px; border-radius: 14px; background: rgba(0, 0, 0, 0.8); color: #fff; font-size: 13px;
+}
+.image-viewer-confirm button.danger { background: #e5484d; }
 .image-viewer-caption {
   position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px;
   background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 13px; max-width: 80%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

@@ -20,6 +20,8 @@ const api = {
   scanLibrary: () => ipcRenderer.invoke("library:scan"),
   getLibraryItems: () => ipcRenderer.invoke("library:getItems"),
   openItem: (item: unknown) => ipcRenderer.invoke("library:openItem", item),
+  deleteItem: (item: unknown) => ipcRenderer.invoke("library:deleteItem", item),
+  copyImage: (item: unknown) => ipcRenderer.invoke("library:copyImage", item),
   scanMetadata: (
     itemIds?: string[],
     force?: boolean,

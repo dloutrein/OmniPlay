@@ -8,7 +8,7 @@ import com.omniplay.app.model.LocalFolder
 import com.omniplay.app.model.MediaItem
 import com.omniplay.app.model.MediaKind
 import com.omniplay.app.model.MediaSourceType
-import com.omniplay.app.model.classifyExtension
+import com.omniplay.app.model.classifyFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -101,7 +101,7 @@ class LocalFolderScanner(private val context: Context) {
                         continue
                     }
                     val extension = child.name.substringAfterLast('.', "")
-                    val kind = classifyExtension(extension)
+                    val kind = classifyFile(extension, childRel)
                     if (kind == MediaKind.OTHER) continue
                     // Same uri DocumentFile gave (content://…/tree/<root>/document/<id>), so ids stay
                     // stable and ItemCacheRepository keeps lining fetched artwork/info up with them.

@@ -530,7 +530,6 @@ private fun VersionLine() {
         else -> ""
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        var logCleared by remember { mutableStateOf(false) }
         var logSaved by remember { mutableStateOf<String?>(null) }
         // Save log…: a file on this device (Downloads, or wherever is picked).
         val saveLog = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -539,25 +538,34 @@ private fun VersionLine() {
             if (uri != null) logSaved = runCatching { com.omniplay.app.log.AppLog.saveTo(context, uri) }
                 .fold({ "Log saved." }, { "Couldn't save the log: ${it.message}" })
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Log: same layout as the Settings (export/import) row.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Log", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = { com.omniplay.app.log.AppLog.share(context) }) { Text("Share") }
             OutlinedButton(onClick = {
                 saveLog.launch("omniplay-log-${java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())}.txt")
-            }) { Text("Save log…") }
-            OutlinedButton(onClick = { com.omniplay.app.log.AppLog.share(context) }) { Text("Share log") }
-            OutlinedButton(onClick = { com.omniplay.app.log.AppLog.clear(); logCleared = true }) {
-                Text(if (logCleared) "Log cleared" else "Clear log")
-            }
+            }) { Text("Save") }
+            OutlinedButton(onClick = { com.omniplay.app.log.AppLog.clear(); logSaved = "Log cleared." }) { Text("Clear") }
+        }
+        logSaved?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        var inspectStatus by remember { mutableStateOf<String?>(null) }
+        // Diagnostic: what another app (e.g. the TV provider's own app) is casting to the picked TV.
+        androidx.compose.material3.TextButton(onClick = { inspectStatus = com.omniplay.app.di.ServiceLocator.castManager.inspectTarget() }) {
+            Text("Inspect what's casting on the TV")
+        }
+        inspectStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "OmniPlay version $version",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
             Button(onClick = { com.omniplay.app.update.AppUpdater.update(context) }, enabled = available != null) {
                 Text("Update")
             }
         }
-        logSaved?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
-        Text(
-            "OmniPlay version $version",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 

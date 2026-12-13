@@ -120,7 +120,19 @@ export interface CastLiveStream {
   drmLicenseUrl: string;
   drmType: number;
   drmContentId: string | null;
+  /** The TV provider login session, channel and the program on now (start/end in epoch seconds). */
+  sessionId?: string | null;
+  channelId?: number;
+  scheduleId?: number | null;
+  programId?: number | null;
+  programTitle?: string | null;
+  programStart?: number | null;
+  programEnd?: number | null;
+  channelNumber?: number | null;
+  channelLogo?: string | null;
 }
+
+const NS_PROVIDER = "urn:x-cast:ca.fizztv.gtv";
 
 /** One connection to a Cast device. Emits "status" (CastMediaStatus) and "close". */
 export class CastSession extends EventEmitter {
@@ -231,9 +243,9 @@ export class CastSession extends EventEmitter {
     this.send(NS_CONNECTION, this.transportId, { type: "CONNECT" });
   }
 
-  private async sendLoad(media: Record<string, unknown>, failMessage: string): Promise<void> {
+  private async sendLoad(media: Record<string, unknown>, failMessage: string, autoplay = true): Promise<void> {
     if (this.trace) log("cast", `→ LOAD: ${redactForLog(media)}`);
-    const reply = await this.request(NS_MEDIA, this.transportId as string, { type: "LOAD", autoplay: true, currentTime: 0, media });
+    const reply = await this.request(NS_MEDIA, this.transportId as string, autoplay ? { type: "LOAD", autoplay: true, currentTime: 0, media } : { type: "LOAD", currentTime: 0, media });
     if (reply.type === "LOAD_FAILED" || reply.type === "INVALID_REQUEST") throw new Error(failMessage);
   }
 
@@ -257,28 +269,64 @@ export class CastSession extends EventEmitter {
     await this.launchApp(PROVIDER_RECEIVER);
     // The player says it's running a moment before it can take a stream.
     await new Promise((r) => setTimeout(r, 1500));
+    // The player waits for the app's settings (language, parental control, autoplay) first.
+    const config = {
+      command: "config",
+      config: { lang: "en", advisory: 5, pin_unlock_time: 0, last_pin_unlock_time: 0, autoplay: 1, is_sender_active: 1, has_restriction_parental_control: 0 }
+    };
+    if (this.trace) log("cast", `→ config: ${redactForLog(config)}`);
+    this.send(NS_PROVIDER, this.transportId as string, config);
+    await new Promise((r) => setTimeout(r, 300));
+    // Field for field what the provider's own app sends for a live program (inspected on a TV): the
+    // player fetches the stream itself and only treats the channel as live inside start/end.
+    const now = Math.floor(Date.now() / 1000);
+    const start = stream.programStart && stream.programStart <= now ? stream.programStart : now - 60;
+    const end = stream.programEnd && stream.programEnd > now ? stream.programEnd : now + 3600;
+    const program = stream.programTitle || title;
     const metadata: Record<string, unknown> = {
       metadataType: 1,
-      title,
-      key_title: title,
+      content_type: 1,
+      key_title: program,
+      program_title: program,
       channel_name: title,
-      content_type: "4",
-      media_format_id: stream.mediaFormatId
+      resume_position: (now - start) * 1000,
+      favorite_state: 0,
+      advisory_type: 0,
+      tier_state: 0,
+      subtitles: 0,
+      restart_state: 0,
+      descriptive_audio_state: 0,
+      program_is_vcloud: 0,
+      live_state: 1,
+      show_time_state: 0,
+      restart_available_state: 0,
+      media_format_id: stream.mediaFormatId,
+      trick_mode: 1,
+      start_time: start,
+      end_time: end,
+      program_progress: Math.floor(((now - start) * 100) / Math.max(1, end - start))
     };
+    if (stream.sessionId) metadata.cast_session_id = stream.sessionId;
+    if (stream.channelId) metadata.channel_id = stream.channelId;
+    if (stream.scheduleId && stream.scheduleId > 0) metadata.schedule_id = stream.scheduleId;
+    if (stream.programId && stream.programId > 0) metadata.program_id = stream.programId;
+    if (stream.channelNumber != null) metadata.channel_number = stream.channelNumber;
+    if (stream.channelLogo) metadata.channel_url = stream.channelLogo;
     if (stream.drmToken) {
       metadata.drm_token = stream.drmToken;
       metadata.drm_license_url = stream.drmLicenseUrl;
       metadata.drm_type = stream.drmType;
       if (stream.drmContentId) metadata.contentId = stream.drmContentId;
     }
-    const media = { contentId: stream.url, contentUrl: stream.url, contentType: stream.contentType, streamType: "LIVE", metadata };
+    // No stream type ("NONE") and no autoplay flag, as the provider's app sends it.
+    const media = { contentId: stream.url, contentUrl: stream.url, contentType: stream.contentType, streamType: "NONE", metadata };
     try {
-      await this.sendLoad(media, "The TV couldn't start the channel.");
+      await this.sendLoad(media, "The TV couldn't start the channel.", false);
     } catch (err) {
       // Once more, after a moment (a player that wasn't quite ready yet).
       log("cast", `live "${title}": first try failed (${(err as Error).message}); trying again`);
       await new Promise((r) => setTimeout(r, 2000));
-      await this.sendLoad(media, "The TV couldn't start the channel.");
+      await this.sendLoad(media, "The TV couldn't start the channel.", false);
     }
   }
 

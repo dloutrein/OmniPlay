@@ -243,7 +243,7 @@ fun CinemaHome(
         Rows(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
     }
     if (nowOn.isEmpty() && ready.recent.isEmpty() && ready.continuing.isEmpty() && ready.music.isEmpty() && ready.images.isEmpty() &&
-        audioContinue.isEmpty() && savedStations.isEmpty()) {
+        audioContinue.isEmpty() && savedStations.isEmpty() && items.none { it.kind == MediaKind.GAME }) {
         Text(
             "No videos yet. Add a folder or a network share in Settings; it's scanned automatically.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -252,42 +252,74 @@ fun CinemaHome(
         return
     }
     val posterWidth = if (isTv) 150.dp else 112.dp
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Re-read the last game / station when coming back to Home.
+    var resumed by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        resumed++
+        onPauseOrDispose { }
+    }
+    val lastGame = remember(items, resumed) {
+        items.filter { it.kind == MediaKind.GAME }
+            .map { it to com.omniplay.app.games.Games.lastPlayed(context, it) }
+            .filter { it.second > 0 }.maxByOrNull { it.second }?.first
+    }
+    val lastStation = remember(resumed, savedStations) { audioPlayer.lastStation() }
+    val continueCards = buildList {
+        nowOn.firstOrNull()?.let { on ->
+            val program = on.program
+            val now = System.currentTimeMillis()
+            add(
+                ContinueCard(
+                    "tv", if (tuningChannel == on.channel.id) "Opening…" else "● LIVE",
+                    program?.title ?: on.channel.name,
+                    listOfNotNull(on.channel.number?.toString(), on.channel.name).joinToString(" · "),
+                    listOfNotNull(program?.imageUrl, on.channel.logoUrl),
+                    crop = program?.imageUrl != null,
+                    progress = program?.let { ((now - it.start).toFloat() / (it.end - it.start).coerceAtLeast(1)).coerceIn(0f, 1f) }
+                ) { onWatchChannel(on.channel) }
+            )
+        }
+        ready.continuing.firstOrNull()?.let { (entry, item) ->
+            add(
+                ContinueCard(
+                    "video", "VIDEO", displayTitle(item), timeLeft(entry) ?: "", listOfNotNull(item.artworkUrl),
+                    progress = if (entry.durationMs > 0) entry.positionMs.toFloat() / entry.durationMs else null,
+                    onLongClick = { onEdit(item) }
+                ) { onPlay(item) }
+            )
+        }
+        audioContinue.firstOrNull()?.let { p ->
+            val left = ((p.durationMs - p.positionMs).coerceAtLeast(0) / 60_000).toInt()
+            add(
+                ContinueCard(
+                    "podcast", "PODCAST", p.episode.title, if (p.durationMs > 0) "$left min left · ${p.episode.podcastTitle}" else p.episode.podcastTitle,
+                    listOfNotNull(p.episode.artwork), crop = false,
+                    progress = if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else null
+                ) { audioPlayer.playEpisode(p.episode) }
+            )
+        }
+        lastStation?.let { st ->
+            add(ContinueCard("radio", "RADIO", st.name, st.country ?: "Radio", listOfNotNull(st.favicon), crop = false) { audioPlayer.playStation(st) })
+        }
+        lastGame?.let { game ->
+            add(
+                ContinueCard(
+                    "game", "GAME", com.omniplay.app.games.Games.title(game),
+                    com.omniplay.app.games.GameSystem.guess(game)?.label ?: "Game",
+                    listOfNotNull(game.artworkUrl) + com.omniplay.app.games.Games.boxArtUrls(game), crop = false
+                ) { com.omniplay.app.games.Games.launch(context, game) }
+            )
+        }
+    }
 
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        // What's on TV first, then the rows (no big featured title).
-        if (nowOn.isNotEmpty()) item(key = "now-on") {
+        // One "Continue" row first: the last of each kind — live TV, a video, a podcast, radio, a game.
+        if (continueCards.isNotEmpty()) item(key = "continue") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("On now", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.TextButton(onClick = onOpenGuide) { Text("TV ›") }
-                }
+                Text("Continue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp)) {
-                    items(nowOn, key = { it.channel.id }) { on ->
-                        ChannelNowCard(on, width = if (isTv) 280.dp else 220.dp, tuning = tuningChannel == on.channel.id) { onWatchChannel(on.channel) }
-                    }
-                }
-            }
-        }
-        if (ready.continuing.isNotEmpty()) item(key = "continue") {
-            PosterRow("Continue watching") {
-                items(ready.continuing, key = { it.second.id }) { (entry, item) ->
-                    Poster(
-                        item, displayTitle(item), timeLeft(entry),
-                        progress = if (entry.durationMs > 0) entry.positionMs.toFloat() / entry.durationMs else 0.5f,
-                        width = posterWidth,
-                        onLongClick = { onEdit(item) }
-                    ) { onPlay(item) }
-                }
-            }
-        }
-        if (audioContinue.isNotEmpty()) item(key = "continue-audio") {
-            PosterRow("Continue listening") {
-                items(audioContinue.distinctBy { it.episode.id }, key = { "ep:" + it.episode.id }) { p ->
-                    val left = ((p.durationMs - p.positionMs).coerceAtLeast(0) / 60_000).toInt()
-                    AudioTile(
-                        p.episode.title, if (p.durationMs > 0) "$left min left" else p.episode.podcastTitle, p.episode.artwork,
-                        progress = if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else null, width = posterWidth
-                    ) { audioPlayer.playEpisode(p.episode) }
+                    items(continueCards, key = { it.key }) { card -> ContinueCardView(card, width = if (isTv) 280.dp else 220.dp) }
                 }
             }
         }
@@ -462,6 +494,64 @@ private fun Poster(
             )
         }
         Spacer(Modifier.height(0.dp))
+    }
+}
+
+/** One tile of Home's Continue row (any kind: live TV, video, podcast, radio, game). */
+private class ContinueCard(
+    val key: String,
+    val badge: String,
+    val title: String,
+    val sub: String,
+    /** Pictures to try in order (the next one when one doesn't load). */
+    val pictures: List<String>,
+    val crop: Boolean = true,
+    val progress: Float? = null,
+    val onLongClick: (() -> Unit)? = null,
+    val onClick: () -> Unit
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ContinueCardView(card: ContinueCard, width: androidx.compose.ui.unit.Dp) {
+    var focused by remember { mutableStateOf(false) }
+    var picture by remember(card.key, card.pictures) { androidx.compose.runtime.mutableIntStateOf(0) }
+    Column(Modifier.width(width).onFocusChanged { focused = it.isFocused }.combinedClickable(onClick = card.onClick, onLongClick = card.onLongClick)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .scale(if (focused) 1.04f else 1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(placeholder(card.title))
+                .then(if (focused) Modifier.border(3.dp, Coral, RoundedCornerShape(10.dp)) else Modifier)
+        ) {
+            card.pictures.getOrNull(picture)?.let { url ->
+                AsyncImage(
+                    model = url, contentDescription = null,
+                    contentScale = if (card.crop) ContentScale.Crop else ContentScale.Fit,
+                    onError = { picture++ },
+                    modifier = Modifier.fillMaxSize().padding(if (card.crop) 0.dp else 14.dp)
+                )
+            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE60B0D12)))))
+            Text(
+                card.badge,
+                color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                    .clip(RoundedCornerShape(50)).background(Coral).padding(horizontal = 7.dp, vertical = 2.dp)
+            )
+            Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                Text(card.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                card.progress?.let { p ->
+                    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x47FFFFFF))) {
+                        Box(Modifier.fillMaxWidth(p.coerceIn(0.03f, 1f)).height(3.dp).background(Coral))
+                    }
+                }
+            }
+        }
+        Text(
+            card.sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }
 

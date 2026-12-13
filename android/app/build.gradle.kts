@@ -117,6 +117,8 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.dash)
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)
+    // GPU picture filters while watching (old TV looks).
+    implementation(libs.androidx.media3.effect)
     // ffmpeg audio decoders for the player (Dolby/DTS/TrueHD on devices without them); same
     // version as media3.
     implementation(libs.media3.ffmpeg.decoder)
@@ -134,4 +136,7 @@ dependencies {
     implementation(libs.libtorrent4j.android.x64)
     // ffmpeg, to convert Dolby/DTS audio (which a Chromecast can't play) to AAC while casting.
     implementation(libs.ffmpeg.kit)
+    // Games section: libretro emulator front end (the NES / SNES emulators themselves are fetched
+    // into src/main/jniLibs by CI, see .github/workflows/android.yml).
+    implementation(libs.libretrodroid)
 }
