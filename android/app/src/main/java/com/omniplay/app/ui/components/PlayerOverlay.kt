@@ -43,6 +43,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.datasource.DataSource
@@ -164,6 +168,65 @@ fun PlayerOverlay(
                     C.TRACK_TYPE_TEXT in parameters.disabledTrackTypes || parameters.ignoredTextSelectionFlags != 0 ->
                         SubtitleFinder.savePreferredLanguage(context, null)
                 }
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    // The remembered language picks the file's "default" track in it, often a "Forced" one (signs
+    // and foreign lines only: blank nearly all the time). Full subtitles in that language win, as
+    // on the PC, unless a track was picked in the menu.
+    DisposableEffect(player) {
+        var checked = false
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                if (checked) return
+                val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                if (text.isEmpty()) return
+                checked = true
+                val preferred = SubtitleFinder.preferredLanguage(context)?.takeIf { it != "off" } ?: return
+                if (player.trackSelectionParameters.overrides.values.any { it.type == C.TRACK_TYPE_TEXT }) return
+                val shown = text.firstNotNullOfOrNull { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
+                    ?: return
+                if (!isForcedSubtitle(shown)) return
+                val language = shown.language ?: preferred
+                for (g in text) for (i in 0 until g.length) {
+                    val f = g.getTrackFormat(i)
+                    if (g.isTrackSupported(i) && !isForcedSubtitle(f) && sameLanguage(f.language, language)) {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                            .build()
+                        return
+                    }
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    // A subtitle track inside the video turned on mid-playback gets nothing until the player has
+    // played through what it had already read ahead (a minute or so of missing lines): the file is
+    // opened again at the same moment instead, so the new track is read from there.
+    DisposableEffect(player) {
+        var shownTrack: String? = null
+        var seenText = false
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+                if (text.isEmpty()) return // also while it's opened again
+                val now = text.firstNotNullOfOrNull { g ->
+                    (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).let { f -> "${f.id}|${f.language}|${f.label}" } }
+                }
+                val before = shownTrack
+                shownTrack = now
+                if (!seenText) {
+                    seenText = true
+                    return
+                }
+                if (now == null || now == before) return
+                val current = player.currentMediaItem ?: return
+                player.setMediaItem(current, player.currentPosition)
+                player.prepare()
             }
         }
         player.addListener(listener)
@@ -402,4 +465,14 @@ private fun UpNextCard(next: MediaItem, modifier: Modifier, onPlay: () -> Unit) 
             androidx.compose.material3.OutlinedButton(onClick = { cancelled = true }) { Text("Cancel", color = Color.White) }
         }
     }
+}
+
+/** Signs and foreign lines only ("English [Forced]"): flagged so, or named so. */
+private fun isForcedSubtitle(format: Format): Boolean =
+    format.selectionFlags and C.SELECTION_FLAG_FORCED != 0 || format.label?.contains("forced", ignoreCase = true) == true
+
+/** "en", "eng", "en-US"… as one language. */
+private fun sameLanguage(a: String?, b: String?): Boolean {
+    fun base(code: String?) = code?.substringBefore('-')?.lowercase()?.let { java.util.Locale(it).language }
+    return a != null && b != null && base(a) == base(b)
 }

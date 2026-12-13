@@ -28,19 +28,19 @@ class ProviderWidevineCallback(
 
     @Volatile private var cachedKid: String? = null
 
-    override fun executeKeyRequest(uuid: UUID, request: ExoMediaDrm.KeyRequest): ByteArray {
+    override fun executeKeyRequest(uuid: UUID, request: ExoMediaDrm.KeyRequest): MediaDrmCallback.Response {
         val payload = JSONObject()
         payload.put("token", token)
         val drmInfo = JSONArray()
         for (b in request.data) drmInfo.put(b.toInt() and 0xFF)
         payload.put("drm_info", drmInfo)
         payload.put("kid", kid())
-        return post(licenseUrl, payload.toString().toByteArray(), "application/json", "vudrm-widevine OmniPlay")
+        return MediaDrmCallback.Response(post(licenseUrl, payload.toString().toByteArray(), "application/json", "vudrm-widevine OmniPlay"))
     }
 
-    override fun executeProvisionRequest(uuid: UUID, request: ExoMediaDrm.ProvisionRequest): ByteArray {
+    override fun executeProvisionRequest(uuid: UUID, request: ExoMediaDrm.ProvisionRequest): MediaDrmCallback.Response {
         val url = request.defaultUrl + "&signedRequest=" + String(request.data)
-        return post(url, ByteArray(0), null, null)
+        return MediaDrmCallback.Response(post(url, ByteArray(0), null, null))
     }
 
     /** The content key id, read once from the DASH manifest's `default_kid` (empty if not found). */
