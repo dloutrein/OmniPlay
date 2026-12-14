@@ -10,6 +10,7 @@ import {
   episodeInfoOf,
   episodeLabel,
   episodeOf,
+  searchKey,
   type EpisodeInfo,
 } from "../../shared/episodes.js";
 import { artSrc } from "../lib/artwork.js";
@@ -475,8 +476,8 @@ export default function CinemaHome({
     const nextUp: MediaItem[] = [];
     for (const f of finished) {
       const done = episodeInfoOf(f.name);
-      if (!done || doneShows.has(done.show.toLowerCase())) continue;
-      doneShows.add(done.show.toLowerCase());
+      if (!done || doneShows.has(searchKey(done.show))) continue;
+      doneShows.add(searchKey(done.show));
       const fake = { ...videos[0], name: f.name, kind: "video" } as MediaItem;
       const next = videos.length > 0 ? nextEpisode(videos, fake) : null;
       if (next && !inProgress.has(fileKey(next))) nextUp.push(next);
@@ -494,7 +495,7 @@ export default function CinemaHome({
         movies.push(v);
         continue;
       }
-      const key = ep.show.toLowerCase();
+      const key = searchKey(ep.show);
       const prev = shows.get(key);
       if (!prev) shows.set(key, { item: v, count: 1 });
       else {

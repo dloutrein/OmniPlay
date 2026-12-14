@@ -1,5 +1,6 @@
 import type { MediaItem } from "../../shared/types.js";
 import { episodeInfo, episodeInfoOf } from "../components/CinemaHome.js";
+import { searchKey } from "../../shared/episodes.js";
 
 /**
  * The episode after [item] in the library: the same show's next number, else the first of a
@@ -8,12 +9,12 @@ import { episodeInfo, episodeInfoOf } from "../components/CinemaHome.js";
 export function nextEpisode(items: MediaItem[], item: MediaItem): MediaItem | null {
   const ep = episodeInfo(item);
   if (!ep) return null;
-  const show = ep.show.toLowerCase();
+  const show = searchKey(ep.show);
   let best: { item: MediaItem; season: number; episode: number } | null = null;
   for (const i of items) {
     if (i.kind !== "video") continue;
     const e = episodeInfo(i);
-    if (!e || e.show.toLowerCase() !== show) continue;
+    if (!e || searchKey(e.show) !== show) continue;
     if (!(e.season > ep.season || (e.season === ep.season && e.episode > ep.episode))) continue;
     const better =
       !best ||
