@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ALL_FETCH_SOURCES, DEFAULT_FRAME_AT, orderedSources } from "../../shared/types.js";
 import type { FetchSources, MediaItem, MediaMetadata, NetworkShare, ScanLogEntry, ScanProgressEvent } from "../../shared/types.js";
-import { fetchAlbumArtFromMusicBrainz, fetchArtworkFromTmdb, fetchMetadataFromItunes, guessTitle, fetchTvFromTmdb, searchItunesShow } from "../artwork/artworkFetcher.js";
+import { fetchAlbumArtFromMusicBrainz, fetchArtworkFromTmdb, fetchMetadataFromItunes, guessTitle, fetchTmdbEpisodeName, fetchTvFromTmdb, searchItunesShow } from "../artwork/artworkFetcher.js";
 import { episodeCode, episodeOf, type EpisodeInfo } from "../../shared/episodes.js";
 import { readNetworkSidecar, relPathFromMediaPath, writeNetworkSidecar } from "../network/smbClient.js";
 import { ensureStreamServer, registerStream, unregisterStream } from "../network/streamServer.js";
@@ -42,6 +42,8 @@ async function buildEpisodeMetadata(
     infoFetched: true,
     ...(manual ? { season: item.season, episode: item.episode } : {})
   };
+  // The show on TMDb (for the episode's name), when a TMDb search below finds it.
+  let tvId: number | undefined;
   for (const source of orderedSources(sources)) {
     if (signal?.aborted || metadata.artworkUrl) break;
     if (source === "itunes") {
@@ -69,6 +71,7 @@ async function buildEpisodeMetadata(
           const tv = await fetchTvFromTmdb(tmdbApiKey, q, guessedYear, signal);
           log({ step: "TMDb", result: tv.artworkUrl ? "found" : "not-found", detail: `"${q}"` });
           if (tv.artworkUrl) metadata.artworkUrl = tv.artworkUrl;
+          if (tvId == null && tv.artworkUrl) tvId = tv.tvId;
           metadata.year = metadata.year || tv.year;
         } catch (err) {
           log({ step: "TMDb", result: "error", detail: (err as Error).message });
@@ -82,6 +85,17 @@ async function buildEpisodeMetadata(
       } catch (err) {
         log({ step: "Video frame", result: "error", detail: (err as Error).message });
       }
+    }
+  }
+  // The episode's own name, from TMDb (looked up even when another source gave the artwork).
+  if (tmdbApiKey && sources.tmdb && !signal?.aborted) {
+    try {
+      const id = tvId ?? (await fetchTvFromTmdb(tmdbApiKey, ep.show, guessedYear, signal)).tvId;
+      const name = id != null ? await fetchTmdbEpisodeName(tmdbApiKey, id, ep.season, ep.episode, signal) : null;
+      if (name) metadata.episodeTitle = name;
+      log({ step: "TMDb", result: name ? "found" : "not-found", detail: `episode name ${code}` });
+    } catch (err) {
+      log({ step: "TMDb", result: "error", detail: `episode name: ${(err as Error).message}` });
     }
   }
   // An episode keeps no stale year from an earlier wrong match ("" clears it).

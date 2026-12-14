@@ -355,7 +355,9 @@ private fun FileTile(
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
-    val label = if (item.season != null && item.episode != null) displayTitle(item) else item.title ?: item.name.substringBeforeLast('.')
+    // An episode (set in edit info, or by its file name): "S01E02 · Episode name".
+    val isEpisode = (item.season != null && item.episode != null) || (item.kind == MediaKind.VIDEO && episodeInfoOf(item.name) != null)
+    val label = if (isEpisode) displayTitle(item) else item.title ?: item.name.substringBeforeLast('.')
     Column(modifier.onFocusChanged { focused = it.hasFocus }.alpha(if (unconfirmed && !focused) 0.55f else 1f)) {
         Box(
             Modifier

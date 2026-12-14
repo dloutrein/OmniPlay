@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell } from "electron";
 import { readFile } from "node:fs/promises";
 import { IPC } from "../shared/ipc.js";
+import { sameEpisode } from "../shared/episodes.js";
 import type { FetchSources, LocalFolder, MediaItem, NetworkShare, SiteProfile } from "../shared/types.js";
 import {
   addLocalFolder,
@@ -33,6 +34,7 @@ import { applyManualEdit, applyMetadata, clearMetadata, getAllItems, pruneItems,
 import { readSidecar, scanMetadataForLibrary, writeSidecar } from "./metadata/metadataScanner.js";
 import { searchCandidates } from "./metadata/fetchCandidates.js";
 import { findSubtitles } from "./subtitles/subtitleFinder.js";
+import { startEmbeddedSubtitles, stopEmbeddedSubtitles } from "./subtitles/embeddedSubtitles.js";
 
 export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.settingsGet, () => getSettings());
@@ -150,6 +152,14 @@ export function registerIpcHandlers(): void {
 
       const { networkShares } = getSettings();
       const existingSidecar = (await readSidecar(item, networkShares).catch(() => null)) ?? {};
+      // Made another episode: its old name no longer applies.
+      const nextEpisode =
+        edits.season !== undefined || edits.episode !== undefined
+          ? edits.season != null && edits.episode != null
+            ? { season: edits.season, episode: edits.episode }
+            : { season: undefined, episode: undefined }
+          : {};
+      const keepEpisodeTitle = sameEpisode(item, { ...item, ...nextEpisode });
       const mergedSidecar = {
         ...existingSidecar,
         title: edits.title !== undefined ? edits.title || undefined : existingSidecar.title,
@@ -159,7 +169,8 @@ export function registerIpcHandlers(): void {
         infoFetched: true,
         titleEdited: edits.title !== undefined ? titleIsManual(edits.title, item) : existingSidecar.titleEdited,
         season: edits.season !== undefined ? edits.season ?? undefined : existingSidecar.season,
-        episode: edits.episode !== undefined ? edits.episode ?? undefined : existingSidecar.episode
+        episode: edits.episode !== undefined ? edits.episode ?? undefined : existingSidecar.episode,
+        episodeTitle: keepEpisodeTitle ? existingSidecar.episodeTitle ?? item.episodeTitle : undefined
       };
       await writeSidecar(item, mergedSidecar, networkShares).catch(() => {
         // Best-effort: a read-only share or a transient SMB error shouldn't block the edit from
@@ -272,6 +283,8 @@ export function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(IPC.subtitlesFind, (_e, item: MediaItem) => findSubtitles(item));
+  ipcMain.handle(IPC.subtitlesEmbedded, (e, item: MediaItem) => startEmbeddedSubtitles(item, e.sender));
+  ipcMain.on(IPC.subtitlesEmbeddedStop, (e, key: string) => stopEmbeddedSubtitles(key, e.sender));
 
   ipcMain.handle(IPC.networkDownload, async (e, item: MediaItem) => {
     const source = item.source;

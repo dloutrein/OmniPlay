@@ -40,3 +40,44 @@ export function episodeOf(item: MediaItem): EpisodeInfo | null {
 export function episodeCode(season: number, episode: number): string {
   return `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`;
 }
+
+/** Where an episode's name stops in a release name: year, quality, source, codec, audio, language... */
+const RELEASE_NOISE = new RegExp(
+  String.raw`[([]?\b(19\d{2}|20\d{2}|2160p|1080p|720p|576p|480p|4k|uhd|hdr\d*|x26[45]|h ?26[45]|hevc|avc|av1|10 ?bits?|` +
+    String.raw`web|webrip|web-?dl|bluray|blu-ray|bdrip|brrip|dvdrip|hdtv|remux|repack|proper|internal|amzn|nf|dsnp|hmax|atvp|` +
+    String.raw`aac\d?|e?-?ac3|ddp?\d?|dts|atmos|truehd|multi|vff|vfq|vfi|vf2?|vostfr|subfrench|truefrench|french|english|eng)\b`,
+  "i"
+);
+/** More episodes in the same file, right after the first: "E02", "-E02", "-02". */
+const MORE_EPISODES = /^(?:-?E\d{1,3}\b|-\d{1,3}\b)+/i;
+
+/**
+ * The episode's name a file name carries after its S01E02 ("Show.S01E02.The.Pilot.1080p.mkv" →
+ * "The Pilot"); null when there's none ("Show.S01E02.FRENCH.1080p.mkv"). Same rules as Android.
+ */
+export function episodeNameOf(name: string): string | null {
+  const base = name.replace(/\.[^.]+$/, "");
+  const m = EPISODE.exec(base) ?? EPISODE_X.exec(base);
+  if (!m) return null;
+  const rest = base.slice(m.index + m[0].length).replace(MORE_EPISODES, "").replace(/[._]+/g, " ");
+  const cut = rest.search(RELEASE_NOISE);
+  const result = (cut >= 0 ? rest.slice(0, cut) : rest)
+    .replace(/^[\s\-–:|]+/, "")
+    .replace(/[\s\-–:|([]+$/, "")
+    .replace(/\s+/g, " ");
+  return result && !/^\d+$/.test(result) ? result : null;
+}
+
+/** An episode's card: "S01E02 · Its name" (TMDb's, else the file name's), or just "S01E02". */
+export function episodeLabel(item: MediaItem, ep: EpisodeInfo): string {
+  const code = episodeCode(ep.season, ep.episode);
+  const name = item.episodeTitle?.trim() || episodeNameOf(item.name);
+  return name ? `${code} · ${name}` : code;
+}
+
+/** Both are the same episode of a show (or neither is an episode): an episode name still applies. */
+export function sameEpisode(a: MediaItem, b: MediaItem): boolean {
+  const ea = episodeOf(a);
+  const eb = episodeOf(b);
+  return ea?.season === eb?.season && ea?.episode === eb?.episode;
+}

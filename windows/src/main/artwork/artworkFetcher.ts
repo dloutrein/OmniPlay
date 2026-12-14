@@ -100,6 +100,8 @@ export interface ItunesMetadata {
 export interface TmdbMetadata {
   artworkUrl?: string;
   year?: string;
+  /** The show's TMDb id, for a TV lookup. */
+  tvId?: number;
 }
 
 interface TmdbMovieResult {
@@ -108,6 +110,7 @@ interface TmdbMovieResult {
 }
 
 interface TmdbTvResult {
+  id?: number;
   poster_path?: string | null;
   first_air_date?: string;
 }
@@ -167,7 +170,36 @@ export async function fetchArtworkFromTmdb(
 export async function fetchTvFromTmdb(apiKey: string, show: string, year: string | undefined, signal?: AbortSignal): Promise<TmdbMetadata> {
   if (!apiKey) return {};
   const tv = await searchTmdb<TmdbTvResult>("tv", apiKey, show, year, signal);
-  return tv ? { artworkUrl: tv.poster_path ? `${TMDB_IMAGE_BASE}${tv.poster_path}` : undefined, year: tv.first_air_date?.slice(0, 4) } : {};
+  return tv
+    ? { artworkUrl: tv.poster_path ? `${TMDB_IMAGE_BASE}${tv.poster_path}` : undefined, year: tv.first_air_date?.slice(0, 4), tvId: tv.id }
+    : {};
+}
+
+/** TMDb's stand-in when an episode has no name in that language: "Episode 3", "Épisode 3"... */
+const GENERIC_EPISODE_NAME = /^\p{L}+\.?\s*\d+$/u;
+
+/**
+ * An episode's own name on TMDb, in this PC's language, else in English; null when TMDb only has a
+ * stand-in like "Episode 3" (or doesn't know the episode). Same rules as Android.
+ */
+export async function fetchTmdbEpisodeName(
+  apiKey: string,
+  tvId: number,
+  season: number,
+  episode: number,
+  signal?: AbortSignal
+): Promise<string | null> {
+  async function nameIn(language: string | undefined): Promise<string | null> {
+    const lang = language ? `&language=${encodeURIComponent(language)}` : "";
+    const url = `https://api.themoviedb.org/3/tv/${tvId}/season/${season}/episode/${episode}?api_key=${encodeURIComponent(apiKey)}${lang}`;
+    const res = await fetch(url, { signal });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`TMDb episode lookup failed: HTTP ${res.status}`);
+    const name = ((await res.json()) as { name?: string }).name?.trim();
+    return name && !GENERIC_EPISODE_NAME.test(name) ? name : null;
+  }
+  const locale = Intl.DateTimeFormat().resolvedOptions().locale;
+  return (await nameIn(locale)) ?? (locale.toLowerCase().startsWith("en") ? null : await nameIn("en-US"));
 }
 
 export interface AlbumArtMetadata {

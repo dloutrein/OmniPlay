@@ -560,6 +560,20 @@ body {
   flex-direction: column;
   gap: 8px;
   flex: 1;
+  /* Shrinks to the panel instead of its inputs' natural width spilling past its edge. */
+  min-width: 0;
+}
+
+/* A file's info / edit info: room for the artwork beside the form, scrolls in a short window. */
+.media-details-panel {
+  width: min(680px, 92vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+/* A long title is cut with "…" rather than pushing the close button out. */
+.media-details-panel .details-header .player-title {
+  min-width: 0;
 }
 
 .tag-chip-row {

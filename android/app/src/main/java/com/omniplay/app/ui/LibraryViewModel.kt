@@ -511,12 +511,14 @@ class LibraryViewModel : ViewModel() {
                             else {
                                 val t = typed.title?.trim().orEmpty()
                                 val both = typed.season != null && typed.episode != null
-                                cur.copy(
+                                val next = cur.copy(
                                     title = t.ifEmpty { null },
                                     titleEdited = t.isNotEmpty() && (cur.titleEdited || t != (cur.title ?: "")),
                                     season = if (both) typed.season else null,
                                     episode = if (both) typed.episode else null
                                 )
+                                // Another episode now: its old name goes (the fetch finds the new one).
+                                if (sameEpisode(cur, next)) next else next.copy(episodeTitle = null)
                             }
                         }
                     }
@@ -574,6 +576,7 @@ class LibraryViewModel : ViewModel() {
                             if (com.omniplay.app.artwork.guessTitle(item.name).episode != null) it.year else (it.year ?: item.year)
                         } else (item.year ?: it.year),
                         tags = item.tags.ifEmpty { it.tags },
+                        episodeTitle = if (force) (it.episodeTitle ?: item.episodeTitle) else (item.episodeTitle ?: it.episodeTitle),
                         infoFetched = true
                     )
                 } ?: item
@@ -923,7 +926,7 @@ class LibraryViewModel : ViewModel() {
                 tags = tags,
                 artworkUrl = artworkUrl ?: item.artworkUrl,
                 infoFetched = true
-            )
+            ).let { if (sameEpisode(item, it)) it else it.copy(episodeTitle = null) }
             if (item.sourceType == MediaSourceType.LOCAL) {
                 _localItems.value = _localItems.value.map { if (it.id == item.id) updated else it }
             } else {
@@ -934,6 +937,7 @@ class LibraryViewModel : ViewModel() {
                     val merged = MediaMetadata(
                         season = s,
                         episode = e,
+                        episodeTitle = updated.episodeTitle,
                         titleEdited = manual,
                         title = updated.title,
                         year = updated.year,
@@ -947,4 +951,11 @@ class LibraryViewModel : ViewModel() {
             itemCache.save(_localItems.value + _networkItems.value)
         }
     }
+}
+
+/** Both are the same episode of a show (or neither is an episode): an episode name still applies. */
+private fun sameEpisode(a: MediaItem, b: MediaItem): Boolean {
+    val ea = com.omniplay.app.ui.components.episodeInfo(a)
+    val eb = com.omniplay.app.ui.components.episodeInfo(b)
+    return ea?.season == eb?.season && ea?.episode == eb?.episode
 }

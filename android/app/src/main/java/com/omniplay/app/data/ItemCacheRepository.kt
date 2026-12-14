@@ -58,7 +58,8 @@ class ItemCacheRepository(private val context: Context) {
                 infoFetched = item.infoFetched || cached.infoFetched,
                 titleEdited = item.titleEdited || cached.titleEdited,
                 season = item.season ?: cached.season,
-                episode = item.episode ?: cached.episode
+                episode = item.episode ?: cached.episode,
+                episodeTitle = item.episodeTitle ?: cached.episodeTitle
             )
         }
 }

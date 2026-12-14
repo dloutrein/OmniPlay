@@ -31,6 +31,14 @@ fun main() {
         listOf("Movie.2019.1080p.fr.forced.srt", "French (Forced)", "fr"),
         listOf("Movie.2019.1080p.srt", "Subtitles", "")
     ))
+    val odyssey = "The.Odyssey.2026.1080p.BluRay.x264.AAC5.1-[YTS.GG - YTS.BZ]"
+    check("video name ending in a bracket", found("$odyssey.mp4", mapOf(
+        "$odyssey.mp4" to "", "$odyssey.srt" to "", "$odyssey.en.srt" to "", "$odyssey.(Commentary).srt" to ""
+    )), listOf(
+        listOf("$odyssey.(Commentary).srt", "(Commentary)", ""),
+        listOf("$odyssey.en.srt", "English", "en"),
+        listOf("$odyssey.srt", "Subtitles", "")
+    ))
     check("Subs subfolder", found("The.Film.2020.mkv", mapOf(
         "The.Film.2020.mkv" to "", "Sample.mkv" to "",
         "Subs" to mapOf("2_English.srt" to "", "3_English.srt" to "", "4_French.srt" to "", "idx.sub" to ""),

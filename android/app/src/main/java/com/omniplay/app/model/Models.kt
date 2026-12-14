@@ -85,7 +85,9 @@ data class MediaItem(
     val titleEdited: Boolean = false,
     /** Set in edit info: this is an episode of a show (the title is the show's name). */
     val season: Int? = null,
-    val episode: Int? = null
+    val episode: Int? = null,
+    /** The episode's own name (from TMDb on Fetch), shown on its card as "S01E02 · Name". */
+    val episodeTitle: String? = null
 )
 
 /** Which lookups a Fetch may use (chosen in its options popup). */
@@ -131,6 +133,8 @@ data class MediaMetadata(
     /** Season / episode set in edit info (shared with the other devices). */
     val season: Int? = null,
     val episode: Int? = null,
+    /** The episode's own name (from TMDb), for an episode. */
+    val episodeTitle: String? = null,
     /** Where playback was left off (ms) — shared with the other apps through the sidecar file. */
     val resumePositionMs: Long? = null,
     /** When [resumePositionMs] was saved (ms since epoch); the newest wins. */

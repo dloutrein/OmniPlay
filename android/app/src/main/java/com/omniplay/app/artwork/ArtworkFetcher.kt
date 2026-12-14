@@ -99,7 +99,7 @@ private const val TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
 private data class TmdbMovieResult(val poster_path: String? = null, val release_date: String? = null)
 
 @Serializable
-private data class TmdbTvResult(val poster_path: String? = null, val first_air_date: String? = null)
+private data class TmdbTvResult(val id: Long? = null, val poster_path: String? = null, val first_air_date: String? = null)
 
 @Serializable
 private data class TmdbMovieSearchResponse(val results: List<TmdbMovieResult> = emptyList())
@@ -107,7 +107,14 @@ private data class TmdbMovieSearchResponse(val results: List<TmdbMovieResult> = 
 @Serializable
 private data class TmdbTvSearchResponse(val results: List<TmdbTvResult> = emptyList())
 
-data class TmdbMetadata(val artworkUrl: String? = null, val year: String? = null)
+@Serializable
+private data class TmdbEpisodeResult(val name: String? = null)
+
+/** TMDb's stand-in when an episode has no name in that language: "Episode 3", "Épisode 3"... */
+private val GENERIC_EPISODE_NAME = Regex("""^\p{L}+\.?\s*\d+$""")
+
+/** [tvId]: the show's TMDb id, for a TV lookup. */
+data class TmdbMetadata(val artworkUrl: String? = null, val year: String? = null, val tvId: Long? = null)
 
 // MusicBrainz's usage etiquette asks for an app name + contact/homepage in the User-Agent, not a
 // browser-impersonating one — unlike TMDb or iTunes, it has no API key to identify the caller by.
@@ -207,6 +214,8 @@ class ArtworkFetcher(
         val queries = listOf("$show $code", "$show Season $season", show)
         var artworkUrl: String? = null
         var foundYear: String? = year
+        // The show on TMDb (for the episode's name), when a TMDb search below finds it.
+        var tvId: Long? = null
         // Each source in the order set in Settings, while artwork is still missing.
         for (source in sources.ordered()) {
             if (artworkUrl != null) break
@@ -229,6 +238,7 @@ class ArtworkFetcher(
                             val tv = fetchTvFromTmdb(tmdbApiKey, q, year)
                             log += ScanLogEntry("TMDb", if (tv.artworkUrl != null) "found" else "not-found", "\"$q\"")
                             artworkUrl = tv.artworkUrl
+                            if (tvId == null && tv.artworkUrl != null) tvId = tv.tvId
                             if (foundYear == null) foundYear = tv.year
                         } catch (e: Exception) {
                             log += ScanLogEntry("TMDb", "error", e.message)
@@ -240,7 +250,18 @@ class ArtworkFetcher(
                 "frame" -> artworkUrl = grabFrame(item, share, log, sources.frameAt)
             }
         }
-        return MediaMetadata(title = "$show $code", year = foundYear, artworkUrl = artworkUrl, infoFetched = true)
+        // The episode's own name, from TMDb (looked up even when another source gave the artwork).
+        var episodeTitle: String? = null
+        if (tmdbApiKey.isNotBlank() && sources.tmdb) {
+            try {
+                val id = tvId ?: fetchTvFromTmdb(tmdbApiKey, show, year).tvId
+                episodeTitle = id?.let { fetchTmdbEpisodeName(tmdbApiKey, it, season, episode) }
+                log += ScanLogEntry("TMDb", if (episodeTitle != null) "found" else "not-found", "episode name $code")
+            } catch (e: Exception) {
+                log += ScanLogEntry("TMDb", "error", "episode name: ${e.message}")
+            }
+        }
+        return MediaMetadata(title = "$show $code", year = foundYear, artworkUrl = artworkUrl, infoFetched = true, episodeTitle = episodeTitle)
     }
 
     // ---- Fetch from Edit info: every search's results, for the user to pick from ----
@@ -379,7 +400,28 @@ class ArtworkFetcher(
             val body = response.body?.string() ?: throw IOException("Empty response body")
             json.decodeFromString<TmdbTvSearchResponse>(body).results.firstOrNull()
         }
-        TmdbMetadata(artworkUrl = tv?.poster_path?.let { "$TMDB_IMAGE_BASE$it" }, year = tv?.first_air_date?.take(4))
+        TmdbMetadata(artworkUrl = tv?.poster_path?.let { "$TMDB_IMAGE_BASE$it" }, year = tv?.first_air_date?.take(4), tvId = tv?.id)
+    }
+
+    /**
+     * An episode's own name on TMDb, in the device's language, else in English; null when TMDb
+     * only has a stand-in like "Episode 3" (or doesn't know the episode).
+     */
+    private suspend fun fetchTmdbEpisodeName(apiKey: String, tvId: Long, season: Int, episode: Int): String? = withContext(Dispatchers.IO) {
+        fun nameIn(language: String?): String? {
+            val lang = language?.let { "&language=${URLEncoder.encode(it, "UTF-8")}" } ?: ""
+            val url = "https://api.themoviedb.org/3/tv/$tvId/season/$season/episode/$episode" +
+                "?api_key=${URLEncoder.encode(apiKey, "UTF-8")}$lang"
+            return httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                if (response.code == 404) return null
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val body = response.body?.string() ?: throw IOException("Empty response body")
+                json.decodeFromString<TmdbEpisodeResult>(body).name?.trim()?.takeIf { it.isNotEmpty() && !GENERIC_EPISODE_NAME.matches(it) }
+            }
+        }
+        val locale = java.util.Locale.getDefault()
+        val local = locale.toLanguageTag()
+        nameIn(local) ?: if (locale.language == "en") null else nameIn("en-US")
     }
 
     private suspend fun fetchArtworkFromTmdb(apiKey: String, query: String, year: String?): TmdbMetadata {
