@@ -37,6 +37,20 @@ export function episodeOf(item: MediaItem): EpisodeInfo | null {
   return episodeInfoOf(item.name);
 }
 
+/**
+ * Text as a search compares it: lower case, no accents, every run of dots, dashes, colons and
+ * other punctuation a single space ("The.Lord.of.the.Rings - The Rings of Power" →
+ * "the lord of the rings the rings of power"). Same rules as Android.
+ */
+export function searchKey(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
 export function episodeCode(season: number, episode: number): string {
   return `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`;
 }

@@ -176,8 +176,11 @@ fun MediaBrowser(
 
     val allTags = remember(items) { items.flatMap { it.tags }.distinct().sorted() }
     val hasActiveFilter = filter.isNotBlank() || tagFilter.isNotEmpty()
+    // Dots, dashes, case and accents don't count: a show's tile on Home finds "The.Show.S01E01"
+    // and "The Show - S01E02" alike. The title (from edit info or TMDb) is searched too.
+    val nameQuery = remember(filter) { searchKey(filter) }
     fun matches(item: MediaItem): Boolean {
-        if (filter.isNotBlank() && !item.name.contains(filter, ignoreCase = true)) return false
+        if (nameQuery.isNotEmpty() && nameQuery !in searchKey(item.name) && nameQuery !in searchKey(item.title.orEmpty())) return false
         if (tagFilter.isNotEmpty() && item.tags.none { it in tagFilter }) return false
         return true
     }

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AppSettings, MediaItem } from "../../shared/types.js";
 import { folderKeyForPath, folderSegmentsForItem, pathForFolderKey } from "../lib/folderTree.js";
 import MediaGrid from "./MediaGrid.js";
+import { searchKey } from "../../shared/episodes.js";
 
 /**
  * Groups a flat item list into a navigable folder tree (derived from each item's path, relative
@@ -65,11 +66,13 @@ export default function MediaBrowser({
     [items, settings]
   );
 
-  const nameQuery = filter.trim().toLowerCase();
+  // Dots, dashes, case and accents don't count: a show's tile on Home finds "The.Show.S01E01"
+  // and "The Show - S01E02" alike. The title (from edit info or TMDb) is searched too.
+  const nameQuery = searchKey(filter);
   const hasActiveFilter = nameQuery.length > 0 || tagFilter.length > 0;
 
   function matches(item: MediaItem): boolean {
-    if (nameQuery && !item.name.toLowerCase().includes(nameQuery)) return false;
+    if (nameQuery && !searchKey(item.name).includes(nameQuery) && !searchKey(item.title ?? "").includes(nameQuery)) return false;
     if (tagFilter.length > 0 && !(item.tags ?? []).some((t) => tagFilter.includes(t))) return false;
     return true;
   }

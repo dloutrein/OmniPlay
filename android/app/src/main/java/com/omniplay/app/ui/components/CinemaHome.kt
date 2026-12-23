@@ -74,6 +74,20 @@ fun episodeInfo(item: MediaItem): EpisodeInfo? {
     return episodeInfoOf(item.name)
 }
 
+/**
+ * Text as a search compares it: lower case, no accents, every run of dots, dashes, colons and
+ * other punctuation a single space ("The.Lord.of.the.Rings - The Rings of Power" →
+ * "the lord of the rings the rings of power"). Same rules as Windows.
+ */
+fun searchKey(text: String): String =
+    java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        .replace(ACCENTS, "")
+        .lowercase()
+        .replace(NOT_WORD, " ")
+        .trim()
+private val ACCENTS = Regex("\\p{M}+")
+private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
 /** Same, from a file name only. */
 fun episodeInfoOf(name: String): EpisodeInfo? {
     fun clean(raw: String) = raw.replace(GROUP_TAG, "").replace(Regex("[._]+"), " ").replace(Regex("\\s+"), " ").trim()
@@ -194,10 +208,10 @@ private fun buildRows(all: List<MediaItem>, resume: List<ResumeStore.Entry>, fin
     val seenShows = HashSet<String>()
     val nextUp = finished.mapNotNull { (name, _) ->
         val done = episodeInfoOf(name) ?: return@mapNotNull null
-        val show = done.show.lowercase()
+        val show = searchKey(done.show)
         if (!seenShows.add(show)) return@mapNotNull null
         episodes
-            .filter { (_, e) -> e.show.lowercase() == show && (e.season > done.season || (e.season == done.season && e.episode > done.episode)) }
+            .filter { (_, e) -> searchKey(e.show) == show && (e.season > done.season || (e.season == done.season && e.episode > done.episode)) }
             .minWithOrNull(compareBy({ it.second.season }, { it.second.episode }))
             ?.first?.takeIf { "${it.name.lowercase()}|${it.sizeBytes}" !in inProgress }
     }
@@ -207,7 +221,7 @@ private fun buildRows(all: List<MediaItem>, resume: List<ResumeStore.Entry>, fin
     for (v in videos) {
         val ep = episodeInfo(v)
         if (ep == null) { movies += v; continue }
-        val key = ep.show.lowercase()
+        val key = searchKey(ep.show)
         val prev = shows[key]
         shows[key] = if (prev == null) Triple(ep.show, v, 1)
         else Triple(prev.first, if (v.modifiedAtMillis > prev.second.modifiedAtMillis) v else prev.second, prev.third + 1)

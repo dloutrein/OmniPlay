@@ -824,11 +824,11 @@ class LibraryViewModel : ViewModel() {
      */
     fun nextEpisode(item: MediaItem): MediaItem? {
         val ep = com.omniplay.app.ui.components.episodeInfo(item) ?: return null
-        val show = ep.show.lowercase()
+        val show = com.omniplay.app.ui.components.searchKey(ep.show)
         return libraryItems.value.asSequence()
             .filter { it.kind == com.omniplay.app.model.MediaKind.VIDEO }
             .mapNotNull { i -> com.omniplay.app.ui.components.episodeInfo(i)?.let { i to it } }
-            .filter { (_, e) -> e.show.lowercase() == show && (e.season > ep.season || (e.season == ep.season && e.episode > ep.episode)) }
+            .filter { (_, e) -> com.omniplay.app.ui.components.searchKey(e.show) == show && (e.season > ep.season || (e.season == ep.season && e.episode > ep.episode)) }
             .sortedWith(compareBy({ it.second.season }, { it.second.episode }, { if (it.first.sourceType == MediaSourceType.LOCAL) 0 else 1 }))
             .firstOrNull()?.first
     }
