@@ -2,7 +2,9 @@ package com.omniplay.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,10 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -53,10 +57,22 @@ import kotlinx.coroutines.launch
  * played lately first. Picking one plays it (see GameActivity).
  */
 @Composable
-fun GamesScreen(viewModel: LibraryViewModel, isTv: Boolean) {
+fun GamesScreen(viewModel: LibraryViewModel, isTv: Boolean, onPickImage: (onPicked: (String) -> Unit) -> Unit = {}) {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val items by viewModel.libraryItems.collectAsState()
+    // Long press: pick the box art by hand.
+    var editing by remember { mutableStateOf<MediaItem?>(null) }
+    editing?.let { game ->
+        BoxArtDialog(
+            game,
+            onPickImage = onPickImage,
+            onDismiss = { editing = null },
+            onSet = { url ->
+                viewModel.updateItemMetadata(game.title ?: "", game.year ?: "", game.tags, url, game)
+                editing = null
+            }
+        )
+    }
     // Re-read "last played" when coming back from a game.
     var refresh by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
@@ -99,22 +115,7 @@ fun GamesScreen(viewModel: LibraryViewModel, isTv: Boolean) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             }
             items(list, key = { "$keyPrefix-${it.id}" }) { game ->
-                GameTile(game, onLongClick = {
-                    // Long press: look the game up in the whole box art list.
-                    viewModel.showMessage("Looking for box art for ${Games.title(game)}…")
-                    scope.launch {
-                        val url = runCatching { Games.findBoxArt(context, game) }.getOrElse {
-                            viewModel.showMessage("Couldn't search box art: ${it.message}")
-                            return@launch
-                        }
-                        if (url == null) {
-                            viewModel.showMessage("No box art found for ${Games.title(game)}.")
-                        } else {
-                            viewModel.updateItemMetadata(game.title ?: "", game.year ?: "", game.tags, url, game)
-                            viewModel.showMessage("Box art found.")
-                        }
-                    }
-                }) { Games.launch(context, game) }
+                GameTile(game, onLongClick = { editing = game }) { Games.launch(context, game) }
             }
         }
         section("Played lately", recent, "recent")
@@ -169,4 +170,76 @@ private fun BoxArt(game: MediaItem, modifier: Modifier) {
             }
         }
     }
+}
+
+/**
+ * Box art by hand: the closest names in libretro's collection (search by another name if needed), a
+ * picture from this device, or a picture's web address.
+ */
+@Composable
+private fun BoxArtDialog(game: MediaItem, onPickImage: (onPicked: (String) -> Unit) -> Unit, onDismiss: () -> Unit, onSet: (String) -> Unit) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf(Games.title(game)) }
+    var results by remember { mutableStateOf<List<Games.BoxArtMatch>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var address by remember { mutableStateOf("") }
+    var searchToken by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(searchToken) {
+        results = null
+        error = null
+        runCatching { Games.searchBoxArt(context, game, query) }
+            .onSuccess { results = it }
+            .onFailure { error = "Couldn't search: ${it.message}" }
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Box art for ${Games.title(game)}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        label = { Text("Search by name") }, modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.TextButton(onClick = { searchToken++ }) { Text("Search") }
+                }
+                when {
+                    error != null -> Text(error!!, style = MaterialTheme.typography.bodySmall)
+                    results == null -> Text("Searching…", style = MaterialTheme.typography.bodySmall)
+                    results!!.isEmpty() -> Text("Nothing found. Try another name.", style = MaterialTheme.typography.bodySmall)
+                    else -> androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(results!!, key = { it.url }) { match ->
+                            var focused by remember { mutableStateOf(false) }
+                            Column(
+                                Modifier.width(96.dp).clip(RoundedCornerShape(6.dp))
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
+                                    .clickable { onSet(match.url) }.padding(4.dp)
+                            ) {
+                                AsyncImage(
+                                    model = match.url, contentDescription = match.name, contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f).background(MaterialTheme.colorScheme.surfaceVariant)
+                                )
+                                Text(match.name, style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                androidx.compose.material3.OutlinedButton(onClick = { onPickImage { uri -> onSet(uri) } }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Pick a picture on this device…")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = address, onValueChange = { address = it }, singleLine = true,
+                        label = { Text("Or a picture's web address") }, modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = { onSet(address.trim()) },
+                        enabled = address.trim().startsWith("http")
+                    ) { Text("Use") }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") } }
+    )
 }

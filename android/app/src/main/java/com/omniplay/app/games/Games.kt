@@ -94,6 +94,34 @@ object Games {
         best?.let { "https://thumbnails.libretro.com/" + enc(system.thumbnails) + "/Named_Boxarts/" + enc(it) + ".png" }
     }
 
+    /** A box art picture in libretro's collection. */
+    class BoxArtMatch(val name: String, val url: String)
+
+    /**
+     * Box art in libretro's list for the game's console whose names are closest to [query] (the game's
+     * name by default), best first — to pick from by hand.
+     */
+    suspend fun searchBoxArt(context: Context, item: MediaItem, query: String? = null, limit: Int = 24): List<BoxArtMatch> = withContext(Dispatchers.IO) {
+        val system = GameSystem.guess(item) ?: return@withContext emptyList()
+        val q = normalize(query?.takeIf { it.isNotBlank() } ?: item.title ?: item.name.substringBeforeLast('.'))
+        if (q.isEmpty()) return@withContext emptyList()
+        val qTokens = q.split(' ').toSet()
+        boxArtIndex(context, system).mapNotNull { name ->
+            val n = normalize(name)
+            val tokens = n.split(' ').toSet()
+            val overlap = (qTokens intersect tokens).size.toDouble() / (qTokens union tokens).size
+            val score = when {
+                n == q -> 1000
+                n.startsWith(q) || q.startsWith(n) -> 500 + (overlap * 100).toInt()
+                overlap >= 0.3 || (qTokens.size == 1 && tokens.containsAll(qTokens)) -> (overlap * 100).toInt()
+                else -> return@mapNotNull null
+            } + regionBonus(name)
+            score to name
+        }.sortedByDescending { it.first }.take(limit).map { (_, name) ->
+            BoxArtMatch(name, "https://thumbnails.libretro.com/" + enc(system.thumbnails) + "/Named_Boxarts/" + enc(name) + ".png")
+        }
+    }
+
     private fun normalize(s: String) = s.lowercase()
         .replace(Regex("\\(.*?\\)|\\[.*?]"), " ")
         .replace("&", " and ")

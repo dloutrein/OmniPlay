@@ -334,7 +334,7 @@ private fun OmniPlayApp(
             composable("folders") { LibraryScreen(viewModel, isTv, onPickImage, showFolders = true, onOpenTv = { goTo("tv") }) }
             composable("tv") { TvScreen(isTv) }
             composable("audio") { com.omniplay.app.ui.screens.AudioScreen(isTv) }
-            composable("games") { com.omniplay.app.ui.screens.GamesScreen(viewModel, isTv) }
+            composable("games") { com.omniplay.app.ui.screens.GamesScreen(viewModel, isTv, onPickImage) }
             composable("downloads") { DownloadsScreen(viewModel, onOpenTorrentFile) }
             composable("settings") { SettingsScreen(viewModel, onPickFolder, onChangeFolder) }
         }

@@ -66,6 +66,10 @@ class GameActivity : ComponentActivity() {
     private val fastForward = mutableStateOf(false)
     private val look = mutableStateOf(Games.Look.ORIGINAL)
     private val held = mutableSetOf<Int>()
+    /** The console being played (sets the on-screen controller's layout). */
+    private val system = mutableStateOf<GameSystem?>(null)
+    /** The on-screen controller: on by default on touch screens, remembered once changed. */
+    private val showPad = mutableStateOf(false)
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +82,9 @@ class GameActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
         }
         look.value = Games.look(this)
+        showPad.value = getSharedPreferences("games", MODE_PRIVATE).getBoolean(
+            "virtual_pad", packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+        )
 
         val gameHost = FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.BLACK) }
         val overlay = ComposeView(this).apply { setContent { OmniPlayTheme { Overlay() } } }
@@ -93,6 +100,7 @@ class GameActivity : ComponentActivity() {
                 return@launch
             }
             message.value = "Loading…"
+            system.value = game.system
             val core = game.system.coreFile(this@GameActivity)
             if (!core.exists()) {
                 message.value = "The ${game.system.label} emulator is missing from this build of the app."
@@ -114,7 +122,7 @@ class GameActivity : ComponentActivity() {
                 isFocusable = true
                 isFocusableInTouchMode = true
                 // On a phone, a tap opens the menu (these consoles don't use the touch screen).
-                setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_UP) openMenu(); true }
+                setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_UP && !showPad.value) openMenu(); true }
             }
             lifecycle.addObserver(view)
             gameHost.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -285,6 +293,17 @@ class GameActivity : ComponentActivity() {
                         .background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
+            val console = system.value
+            if (showPad.value && console != null && message.value == null && !menuOpen.value) {
+                VirtualPad(
+                    console,
+                    onButton = { code, pressed ->
+                        retroView?.sendKeyEvent(if (pressed) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, 0)
+                    },
+                    onDpad = { x, y -> retroView?.sendMotionEvent(GLRetroView.MOTION_SOURCE_DPAD, x, y, 0) },
+                    onMenu = { openMenu() }
+                )
+            }
             if (menuOpen.value) Menu()
         }
     }
@@ -325,6 +344,10 @@ class GameActivity : ComponentActivity() {
                         fastForward.value = !fastForward.value
                         retroView?.frameSpeed = if (fastForward.value) 2 else 1
                     }, modifier = Modifier.fillMaxWidth()) { Text("Fast forward: ${if (fastForward.value) "On" else "Off"}") }
+                    OutlinedButton(onClick = {
+                        showPad.value = !showPad.value
+                        getSharedPreferences("games", MODE_PRIVATE).edit().putBoolean("virtual_pad", showPad.value).apply()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("On-screen controller: ${if (showPad.value) "On" else "Off"}") }
                     OutlinedButton(onClick = {
                         retroView?.reset()
                         Games.resumeFile(this@GameActivity, item).delete()
