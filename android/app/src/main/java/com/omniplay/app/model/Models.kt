@@ -138,7 +138,21 @@ data class MediaMetadata(
     /** Where playback was left off (ms) — shared with the other apps through the sidecar file. */
     val resumePositionMs: Long? = null,
     /** When [resumePositionMs] was saved (ms since epoch); the newest wins. */
-    val resumeUpdatedAt: Long? = null
+    val resumeUpdatedAt: Long? = null,
+    /** The episode's description and picture, and its show's info (from TMDb), for the TV show screen. */
+    val overview: String? = null,
+    val stillUrl: String? = null,
+    val show: SharedShow? = null
+)
+
+/** What TMDb says about a show, kept in each of its episodes' sidecar files. */
+@Serializable
+data class SharedShow(
+    val tmdbId: Long,
+    val year: String? = null,
+    val genres: List<String> = emptyList(),
+    val overview: String? = null,
+    val backdropUrl: String? = null
 )
 
 /** A user-picked device folder (SAF tree URI) to scope the local scan to. */

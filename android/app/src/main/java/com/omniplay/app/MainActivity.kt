@@ -346,7 +346,9 @@ private fun OmniPlayApp(
         // TV: the menu is a labelled rail on the left; each screen keeps its own controls.
         Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
             Row(Modifier.padding(padding).fillMaxSize()) {
-                NavigationRail(
+                // A show's screen covers the menu too (Back returns to Home).
+                val openShow by viewModel.openShow.collectAsState()
+                if (openShow == null || currentRoute != "home") NavigationRail(
                     containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
                     header = { MenuBrand(showName = false, modifier = Modifier.padding(top = 16.dp, bottom = 20.dp)) }
                 ) {

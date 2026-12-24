@@ -65,6 +65,19 @@ export interface MediaMetadata {
   episode?: number;
   /** The episode's own name (from TMDb), for an episode (shared with the other devices). */
   episodeTitle?: string;
+  /** The episode's description and picture, and its show's info (from TMDb): the TV's show screen reads them here. */
+  overview?: string;
+  stillUrl?: string;
+  show?: SharedShow;
+}
+
+/** What TMDb says about a show, kept in each of its episodes' sidecar files. */
+export interface SharedShow {
+  tmdbId: number;
+  year?: string;
+  genres: string[];
+  overview?: string;
+  backdropUrl?: string;
 }
 
 export interface LocalFolder {

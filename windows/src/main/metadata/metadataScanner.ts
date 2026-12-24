@@ -2,8 +2,9 @@ import { promises as fs } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ALL_FETCH_SOURCES, DEFAULT_FRAME_AT, orderedSources } from "../../shared/types.js";
 import type { FetchSources, MediaItem, MediaMetadata, NetworkShare, ScanLogEntry, ScanProgressEvent } from "../../shared/types.js";
-import { fetchAlbumArtFromMusicBrainz, fetchArtworkFromTmdb, fetchMetadataFromItunes, guessTitle, fetchTmdbEpisodeName, fetchTvFromTmdb, searchItunesShow } from "../artwork/artworkFetcher.js";
+import { fetchAlbumArtFromMusicBrainz, fetchArtworkFromTmdb, fetchMetadataFromItunes, guessTitle, fetchTvFromTmdb, searchItunesShow } from "../artwork/artworkFetcher.js";
 import { episodeCode, episodeOf, type EpisodeInfo } from "../../shared/episodes.js";
+import { ShowLookup } from "../artwork/showInfo.js";
 import { readNetworkSidecar, relPathFromMediaPath, writeNetworkSidecar } from "../network/smbClient.js";
 import { ensureStreamServer, registerStream, unregisterStream } from "../network/streamServer.js";
 import { probeDurationSeconds } from "./durationProbe.js";
@@ -24,7 +25,8 @@ async function buildEpisodeMetadata(
   signal: AbortSignal | undefined,
   tmdbApiKey: string,
   log: (entry: ScanLogEntry) => void,
-  sources: FetchSources
+  sources: FetchSources,
+  shows: ShowLookup
 ): Promise<MediaMetadata> {
   const code = episodeCode(ep.season, ep.episode);
   const queries = [`${ep.show} ${code}`, `${ep.show} Season ${ep.season}`, ep.show];
@@ -42,8 +44,6 @@ async function buildEpisodeMetadata(
     infoFetched: true,
     ...(manual ? { season: item.season, episode: item.episode } : {})
   };
-  // The show on TMDb (for the episode's name), when a TMDb search below finds it.
-  let tvId: number | undefined;
   for (const source of orderedSources(sources)) {
     if (signal?.aborted || metadata.artworkUrl) break;
     if (source === "itunes") {
@@ -71,7 +71,6 @@ async function buildEpisodeMetadata(
           const tv = await fetchTvFromTmdb(tmdbApiKey, q, guessedYear, signal);
           log({ step: "TMDb", result: tv.artworkUrl ? "found" : "not-found", detail: `"${q}"` });
           if (tv.artworkUrl) metadata.artworkUrl = tv.artworkUrl;
-          if (tvId == null && tv.artworkUrl) tvId = tv.tvId;
           metadata.year = metadata.year || tv.year;
         } catch (err) {
           log({ step: "TMDb", result: "error", detail: (err as Error).message });
@@ -87,13 +86,19 @@ async function buildEpisodeMetadata(
       }
     }
   }
-  // The episode's own name, from TMDb (looked up even when another source gave the artwork).
+  // The episode's own name and description, and its show's, from TMDb (looked up even when another
+  // source gave the artwork). They go into the sidecar file, where the TV's show screen reads them.
   if (tmdbApiKey && sources.tmdb && !signal?.aborted) {
     try {
-      const id = tvId ?? (await fetchTvFromTmdb(tmdbApiKey, ep.show, guessedYear, signal)).tvId;
-      const name = id != null ? await fetchTmdbEpisodeName(tmdbApiKey, id, ep.season, ep.episode, signal) : null;
-      if (name) metadata.episodeTitle = name;
-      log({ step: "TMDb", result: name ? "found" : "not-found", detail: `episode name ${code}` });
+      const found = await shows.episode(ep.show, guessedYear, ep.season, ep.episode);
+      if (found) {
+        metadata.show = found.show;
+        if (found.details.name) metadata.episodeTitle = found.details.name;
+        if (found.details.overview) metadata.overview = found.details.overview;
+        if (found.details.stillUrl) metadata.stillUrl = found.details.stillUrl;
+      }
+      log({ step: "TMDb", result: metadata.episodeTitle ? "found" : "not-found", detail: `episode name ${code}` });
+      log({ step: "TMDb", result: metadata.overview ? "found" : "not-found", detail: `description ${code}` });
     } catch (err) {
       log({ step: "TMDb", result: "error", detail: `episode name: ${(err as Error).message}` });
     }
@@ -144,6 +149,7 @@ export async function scanMetadataForLibrary(
     (item) => (item.kind === "video" || item.kind === "audio") && (force || !item.infoFetched)
   );
   const found = new Map<string, MediaMetadata>();
+  const shows = new ShowLookup(tmdbApiKey, signal);
 
   let cursor = 0;
   async function worker(): Promise<void> {
@@ -163,7 +169,7 @@ export async function scanMetadataForLibrary(
           continue;
         }
         const log: ScanLogEntry[] = [];
-        const metadata = await buildMetadata(item, networkShares, signal, tmdbApiKey, (entry) => log.push(entry), sources);
+        const metadata = await buildMetadata(item, networkShares, signal, tmdbApiKey, (entry) => log.push(entry), sources, shows);
         if (cached?.tags?.length) metadata.tags = cached.tags;
         found.set(item.id, metadata);
         await writeSidecar(item, metadata, networkShares).catch(() => {
@@ -194,7 +200,8 @@ async function buildMetadata(
   signal: AbortSignal | undefined,
   tmdbApiKey: string,
   log: (entry: ScanLogEntry) => void,
-  sources: FetchSources = ALL_FETCH_SOURCES
+  sources: FetchSources,
+  shows: ShowLookup
 ): Promise<MediaMetadata> {
   const guessed = guessTitle(item.name);
   // A title/year the item already has — from a previous fetch or a manual edit — is a better
@@ -205,7 +212,7 @@ async function buildMetadata(
   // stored a wrong movie title for them).
   // An episode (season/episode set in edit info, or in the file name) is looked up as a show.
   const ep = item.kind === "video" ? episodeOf(item) : null;
-  if (ep) return buildEpisodeMetadata(item, ep, guessed.year, networkShares, signal, tmdbApiKey, log, sources);
+  if (ep) return buildEpisodeMetadata(item, ep, guessed.year, networkShares, signal, tmdbApiKey, log, sources, shows);
   const isEpisode = false;
   const existingTitle = item.title?.trim() || undefined;
   const existingYear = isEpisode ? undefined : item.year?.trim() || undefined;

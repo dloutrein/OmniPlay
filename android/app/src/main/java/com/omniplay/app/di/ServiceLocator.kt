@@ -32,7 +32,8 @@ object ServiceLocator {
     val headlessWebViewFetcher: HeadlessWebViewFetcher by lazy { HeadlessWebViewFetcher(appContext) }
     val siteSearchRepository: SiteSearchRepository by lazy { SiteSearchRepository(headlessWebViewFetcher) }
     val torrentHandoff: TorrentHandoff by lazy { TorrentHandoff(appContext) }
-    val artworkFetcher: ArtworkFetcher by lazy { ArtworkFetcher(appContext) }
+    val artworkFetcher: ArtworkFetcher by lazy { ArtworkFetcher(appContext, showInfo) }
+    val showInfo: com.omniplay.app.artwork.ShowInfoStore by lazy { com.omniplay.app.artwork.ShowInfoStore(appContext) }
     val transferStorage: TransferStorage by lazy { TransferStorage(appContext) }
     val transferManager: TransferManager by lazy { TransferManager(appContext, settingsRepository, transferStorage) }
     val castManager: com.omniplay.app.cast.CastManager by lazy {

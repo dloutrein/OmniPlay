@@ -180,6 +180,12 @@ class LibraryViewModel : ViewModel() {
     fun openFolder(path: List<String>) { _openFolderPath.value = path }
     fun folderOpened() { _openFolderPath.value = null }
 
+    /** TV: the show whose screen is open (null = none). It takes the whole screen, menu included. */
+    private val _openShow = MutableStateFlow<String?>(null)
+    val openShow: StateFlow<String?> = _openShow.asStateFlow()
+    fun openShow(show: String) { _openShow.value = show }
+    fun closeShow() { _openShow.value = null }
+
     fun toggleLibrarySearch() { _librarySearchOpen.value = !_librarySearchOpen.value }
     fun closeLibrarySearch() { _librarySearchOpen.value = false }
 
@@ -934,7 +940,13 @@ class LibraryViewModel : ViewModel() {
                 val share = item.shareId?.let { settingsRepo.shareById(it) }
                 if (share != null) {
                     val relPath = item.path.removePrefix("smb://${share.id}/")
+                    // The descriptions are of the episode and show it was: gone once it's another one.
+                    val described = if (!sameEpisode(item, updated) || !sameShow(item, updated)) null
+                    else runCatching { SmbSidecar.read(share, relPath) }.getOrNull()
                     val merged = MediaMetadata(
+                        overview = described?.overview,
+                        stillUrl = described?.stillUrl,
+                        show = described?.show,
                         season = s,
                         episode = e,
                         episodeTitle = updated.episodeTitle,
@@ -951,6 +963,11 @@ class LibraryViewModel : ViewModel() {
             itemCache.save(_localItems.value + _networkItems.value)
         }
     }
+}
+
+private fun sameShow(a: MediaItem, b: MediaItem): Boolean {
+    fun show(item: MediaItem) = com.omniplay.app.ui.components.episodeInfo(item)?.let { com.omniplay.app.ui.components.searchKey(it.show) }
+    return show(a) == show(b)
 }
 
 /** Both are the same episode of a show (or neither is an episode): an episode name still applies. */

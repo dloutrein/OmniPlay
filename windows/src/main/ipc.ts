@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell } from "electron";
 import { readFile } from "node:fs/promises";
 import { IPC } from "../shared/ipc.js";
-import { sameEpisode } from "../shared/episodes.js";
+import { episodeOf, sameEpisode, searchKey } from "../shared/episodes.js";
 import type { FetchSources, LocalFolder, MediaItem, NetworkShare, SiteProfile } from "../shared/types.js";
 import {
   addLocalFolder,
@@ -160,6 +160,8 @@ export function registerIpcHandlers(): void {
             : { season: undefined, episode: undefined }
           : {};
       const keepEpisodeTitle = sameEpisode(item, { ...item, ...nextEpisode });
+      const edited = { ...item, ...nextEpisode, ...(edits.title !== undefined ? { title: edits.title || undefined } : {}) };
+      const keepShowInfo = keepEpisodeTitle && searchKey(episodeOf(item)?.show ?? "") === searchKey(episodeOf(edited)?.show ?? "");
       const mergedSidecar = {
         ...existingSidecar,
         title: edits.title !== undefined ? edits.title || undefined : existingSidecar.title,
@@ -170,7 +172,9 @@ export function registerIpcHandlers(): void {
         titleEdited: edits.title !== undefined ? titleIsManual(edits.title, item) : existingSidecar.titleEdited,
         season: edits.season !== undefined ? edits.season ?? undefined : existingSidecar.season,
         episode: edits.episode !== undefined ? edits.episode ?? undefined : existingSidecar.episode,
-        episodeTitle: keepEpisodeTitle ? existingSidecar.episodeTitle ?? item.episodeTitle : undefined
+        episodeTitle: keepEpisodeTitle ? existingSidecar.episodeTitle ?? item.episodeTitle : undefined,
+        // The descriptions are of the episode and show it was: gone once it's another one.
+        ...(keepShowInfo ? {} : { overview: undefined, stillUrl: undefined, show: undefined })
       };
       await writeSidecar(item, mergedSidecar, networkShares).catch(() => {
         // Best-effort: a read-only share or a transient SMB error shouldn't block the edit from

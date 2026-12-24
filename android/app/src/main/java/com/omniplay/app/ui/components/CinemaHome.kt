@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -163,7 +164,7 @@ private fun timeLeft(e: ResumeStore.Entry): String =
         if (left >= 60) "${left / 60} h ${left % 60} min left" else "$left min left"
     } else "Stopped at ${e.positionMs / 60_000} min"
 
-private fun placeholder(seed: String): Brush {
+internal fun titleGradient(seed: String): Brush {
     val hue = ((seed.hashCode().toLong() and 0xffffffffL) % 360).toFloat()
     return Brush.verticalGradient(listOf(Color.hsl(hue, 0.32f, 0.30f), Color.hsl((hue + 30f) % 360f, 0.40f, 0.09f)))
 }
@@ -193,7 +194,7 @@ private data class Rows(
  * One entry per file: the same file found in two places (e.g. a local folder and a share, same
  * name and size) shows once, preferring the local copy.
  */
-private fun distinctFiles(items: List<MediaItem>): List<MediaItem> =
+internal fun distinctFiles(items: List<MediaItem>): List<MediaItem> =
     items.groupBy { "${it.name.lowercase()}|${it.sizeBytes}" }
         .values.map { copies -> copies.firstOrNull { it.sourceType == com.omniplay.app.model.MediaSourceType.LOCAL } ?: copies.first() }
 
@@ -257,7 +258,8 @@ fun CinemaHome(
     /** Finished items (file name, when), newest first, for "Next up". */
     finished: List<Pair<String, Long>> = emptyList(),
     onPlay: (MediaItem) -> Unit,
-    onShowSearch: (String) -> Unit,
+    /** A show's poster: its screen on a TV, a search for its episodes on a phone. */
+    onOpenShow: (String) -> Unit,
     modifier: Modifier = Modifier,
     /** What's on now on the last channels you watched ("On now", the first row). */
     nowOn: List<com.omniplay.app.tv.TvGuideController.NowOn> = emptyList(),
@@ -274,7 +276,10 @@ fun CinemaHome(
     imageModel: (MediaItem) -> Any? = { null },
     /** Podcast episodes started and not finished (Audio), and the saved radio stations. */
     audioContinue: List<com.omniplay.app.audio.EpisodeProgress> = emptyList(),
-    savedStations: List<com.omniplay.app.audio.RadioStation> = emptyList()
+    savedStations: List<com.omniplay.app.audio.RadioStation> = emptyList(),
+    /** Back from this show's screen: its poster takes the focus again. */
+    returnToShow: String? = null,
+    onReturned: () -> Unit = {}
 ) {
     val audioPlayer = com.omniplay.app.di.ServiceLocator.audioPlayer
     // Grouping a big library takes a moment: done off the main thread so scrolling never stutters.
@@ -359,6 +364,16 @@ fun CinemaHome(
         }
     }
 
+    val showFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(returnToShow) {
+        if (returnToShow == null) return@LaunchedEffect
+        repeat(10) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (runCatching { showFocus.requestFocus() }.isSuccess) return@repeat
+        }
+        onReturned()
+    }
+
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         // One "Continue" row first: the last of each kind — live TV, a video, a podcast, radio, a game.
         if (continueCards.isNotEmpty()) item(key = "continue") {
@@ -384,7 +399,7 @@ fun CinemaHome(
         if (ready.shows.isNotEmpty()) item(key = "shows") {
             PosterRow("Shows") {
                 items(ready.shows, key = { it.first }) { (show, item, count) ->
-                    Poster(item, show, "Show · $count episode${if (count == 1) "" else "s"}", width = posterWidth, group = count) { onShowSearch(show) }
+                    Poster(item, show, "Show · $count episode${if (count == 1) "" else "s"}", width = posterWidth, group = count, focusRequester = showFocus.takeIf { show == returnToShow }) { onOpenShow(show) }
                 }
             }
         }
@@ -435,7 +450,7 @@ private fun AudioTile(title: String, sub: String, art: String?, progress: Float?
             Modifier.fillMaxWidth().aspectRatio(1f)
                 .scale(if (focused) 1.06f else 1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(placeholder(title))
+                .background(titleGradient(title))
                 .then(if (focused) Modifier.border(3.dp, Coral, RoundedCornerShape(10.dp)) else Modifier)
         ) {
             if (!art.isNullOrBlank()) AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -479,11 +494,13 @@ private fun Poster(
     model: Any? = item.artworkUrl,
     /** Top-right badge (none for a picture). */
     badge: String? = if (group != null) "📂 $group" else "▶",
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(
         Modifier.width(width)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
@@ -497,7 +514,7 @@ private fun Poster(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                 .scale(if (focused) 1.06f else 1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(placeholder(label))
+                .background(titleGradient(label))
                 .then(if (focused) Modifier.border(3.dp, Coral, RoundedCornerShape(10.dp)) else Modifier)
         ) {
             if (model != null) {
@@ -567,7 +584,7 @@ private fun ContinueCardView(card: ContinueCard, width: androidx.compose.ui.unit
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .scale(if (focused) 1.04f else 1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(placeholder(card.title))
+                .background(titleGradient(card.title))
                 .then(if (focused) Modifier.border(3.dp, Coral, RoundedCornerShape(10.dp)) else Modifier)
         ) {
             card.pictures.getOrNull(picture)?.let { url ->
@@ -618,7 +635,7 @@ private fun ChannelNowCard(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .scale(if (focused) 1.04f else 1f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(placeholder(on.channel.name))
+                .background(titleGradient(on.channel.name))
                 .then(if (focused) Modifier.border(3.dp, Coral, RoundedCornerShape(10.dp)) else Modifier)
         ) {
             val picture = program?.imageUrl ?: on.channel.logoUrl
